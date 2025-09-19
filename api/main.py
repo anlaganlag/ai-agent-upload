@@ -3,6 +3,7 @@ FastAPI application for document extraction service
 """
 import os
 import logging
+import time
 from typing import Optional
 from contextlib import asynccontextmanager
 
@@ -238,19 +239,54 @@ async def extract_document_auto(
             # Extract text content
             text_content = await processor._extract_text_content(file_content, file_type, {})
 
-            # Detect appropriate fields based on content
-            detected_fields = processor._detect_fields_from_text(text_content)
+            # Check if document contains Arabic text
+            arabic_chars = 'ابتثجحخدذرزسشصضطظعغفقكلمنهويءآأؤإئةى'
+            contains_arabic = any(char in text_content for char in arabic_chars)
 
-            logger.info(f"Auto-detected fields for {file_type}: {detected_fields}")
+            if contains_arabic:
+                # Use multilingual adapter for Arabic documents (lightweight solution)
+                logger.info("Detected Arabic document, using multilingual text extraction")
 
-            # Process with detected fields
-            result = await processor.extract(
-                file_content=file_content,
-                filename=file.filename,
-                fields=detected_fields,  # Use detected fields instead of 'auto'
-                processing_level='text',  # Use text extraction
-                options={'document_type': 'auto_detected'}
-            )
+                # Detect appropriate fields based on content
+                detected_fields = processor._detect_fields_from_text(text_content)
+
+                # Use multilingual extraction
+                from adapters.multilingual_adapter import MultilingualAdapter
+                multilingual = MultilingualAdapter()
+
+                # Extract using multilingual adapter
+                # Convert text to bytes for the adapter
+                text_bytes = text_content.encode('utf-8')
+                start_time = time.time()
+                ml_results = await multilingual.extract(text_bytes, detected_fields, {})
+                processing_time = time.time() - start_time
+
+                # Build processing result
+                result = processor._build_result(
+                    results=ml_results,
+                    fields=detected_fields,
+                    methods_used=['multilingual_extraction'],
+                    processing_time=processing_time,
+                    file_info={
+                        'filename': file.filename,
+                        'file_type': file_type,
+                        'size_bytes': len(file_content)
+                    }
+                )
+            else:
+                # Detect appropriate fields based on content
+                detected_fields = processor._detect_fields_from_text(text_content)
+
+                logger.info(f"Auto-detected fields for {file_type}: {detected_fields}")
+
+                # Process with detected fields
+                result = await processor.extract(
+                    file_content=file_content,
+                    filename=file.filename,
+                    fields=detected_fields,  # Use detected fields instead of 'auto'
+                    processing_level='text',  # Use text extraction
+                    options={'document_type': 'auto_detected'}
+                )
         else:
             # For images, use vision API with auto detection
             result = await processor.extract(

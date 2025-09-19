@@ -325,6 +325,13 @@ class DocumentProcessor:
         """Detect which fields to extract based on document content"""
         text_lower = text.lower()
 
+        # Check for Arabic IBAN documents
+        arabic_iban_keywords = ['آيبان', 'الآيبان', 'رقم الآيبان', 'الحساب', 'البنك', 'سويفت']
+        if any(keyword in text for keyword in arabic_iban_keywords):
+            # Arabic IBAN document detected
+            self.logger.info("Detected Arabic IBAN document")
+            return ['iban', 'swift_code', 'bank_name', 'account_holder']
+
         # Define document patterns and their associated fields
         if 'iban' in text_lower or 'swift' in text_lower or 'bic' in text_lower:
             # IBAN document - bank_address is optional

@@ -20,14 +20,20 @@ class VisionAdapter(BaseAdapter):
         "iban_document": {
             "keywords": ["IBAN", "Swift", "BIC", "Bank", "Account Number", "International Bank"],
             "fields": ["iban", "swift_code", "bank_name", "account_holder", "bank_address"],
-            "prompt": """分析这份IBAN文档，提取以下信息：
-- iban: IBAN号码（国际银行账户号码）
-- swift_code: SWIFT/BIC代码
-- bank_name: 银行名称
-- account_holder: 账户持有人名称
-- bank_address: 银行地址
+            "prompt": """Analyze this IBAN document (may be in Arabic or English) and extract:
+- iban: The IBAN number (look for patterns like SA03... or text after آيبان/رقم الآيبان/IBAN)
+- swift_code: SWIFT/BIC code (look for patterns like GULFSARIXXX or text after سويفت/SWIFT)
+- bank_name: Bank name (after البنك/Bank Name)
+- account_holder: Account holder name (after صاحب الحساب/Account Holder)
+- bank_address: Bank address if present
 
-只提取文档中实际存在的信息，如果某个字段不存在，设为null。"""
+For Arabic documents, look for:
+- آيبان or رقم الآيبان for IBAN
+- سويفت or رمز السويفت for SWIFT
+- اسم البنك for bank name
+- صاحب الحساب or اسم صاحب الحساب for account holder
+
+Extract actual values only, set to null if not found."""
         },
         "invoice": {
             "keywords": ["Invoice", "Bill", "Total", "Amount Due", "Invoice Number", "发票"],
@@ -160,15 +166,16 @@ class VisionAdapter(BaseAdapter):
     async def _detect_document_type(self, base64_image: str) -> str:
         """Detect document type using Vision API"""
         try:
-            detection_prompt = """请分析这个文档图片，并识别它的类型。只需返回以下其中一个类型名称：
+            detection_prompt = """Please analyze this document image and identify its type. The document may be in any language including Arabic.
 
-1. iban_document - 如果是包含IBAN、SWIFT/BIC代码的银行账户信息文档
-2. invoice - 如果是发票或账单
-3. bank_statement - 如果是银行对账单
-4. receipt - 如果是收据或小票
-5. general_image - 如果是其他类型的图片或文档
+Check for these types:
+1. iban_document - If it contains IBAN, SWIFT/BIC codes, bank account information (including Arabic: آيبان، سويفت، رقم الحساب)
+2. invoice - If it's an invoice or bill
+3. bank_statement - If it's a bank statement
+4. receipt - If it's a receipt
+5. general_image - For other types
 
-只返回类型名称，不要其他解释。例如：invoice"""
+Return only the type name, no explanation. Example: iban_document"""
 
             response = await self._call_vision_api(base64_image, detection_prompt)
             doc_type = response.strip().lower().replace(' ', '_')
