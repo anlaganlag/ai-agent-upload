@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>文档智能提取测试界面</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .header {
+            text-align: center;
+            color: white;
+            margin-bottom: 30px;
+        }
+
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.2);
+        }
+
+        .header p {
+            font-size: 1.2em;
+            opacity: 0.9;
+        }
+
+        .main-card {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            padding: 40px;
+        }
+
+        .upload-section {
+            border: 3px dashed #ddd;
+            border-radius: 10px;
+            padding: 40px;
+            text-align: center;
+            transition: all 0.3s ease;
+            background: #fafafa;
+        }
+
+        .upload-section.dragover {
+            border-color: #667eea;
+            background: #f0f4ff;
+        }
+
+        .upload-icon {
+            font-size: 60px;
+            color: #667eea;
+            margin-bottom: 20px;
+        }
+
+        .file-input-wrapper {
+            position: relative;
+            display: inline-block;
+            cursor: pointer;
+            overflow: hidden;
+        }
+
+        .file-input-wrapper input[type=file] {
+            position: absolute;
+            left: -9999px;
+        }
+
+        .file-input-label {
+            display: inline-block;
+            padding: 12px 30px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 30px;
+            font-weight: 600;
+            transition: transform 0.2s;
+            cursor: pointer;
+        }
+
+        .file-input-label:hover {
+            transform: translateY(-2px);
+        }
+
+        .or-text {
+            margin: 20px 0;
+            color: #999;
+        }
+
+        .mode-selector {
+            margin-top: 30px;
+            padding: 20px;
+            background: #f8f9fa;
+            border-radius: 10px;
+        }
+
+        .mode-selector h3 {
+            margin-bottom: 15px;
+            color: #333;
+        }
+
+        .mode-options {
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+        }
+
+        .mode-option {
+            flex: 1;
+            min-width: 200px;
+        }
+
+        .mode-option input[type="radio"] {
+            display: none;
+        }
+
+        .mode-option label {
+            display: block;
+            padding: 15px;
+            background: white;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .mode-option input[type="radio"]:checked + label {
+            border-color: #667eea;
+            background: linear-gradient(135deg, rgba(102, 126, 234, 0.1) 0%, rgba(118, 75, 162, 0.1) 100%);
+        }
+
+        .mode-option h4 {
+            color: #667eea;
+            margin-bottom: 5px;
+        }
+
+        .mode-option p {
+            font-size: 0.9em;
+            color: #666;
+        }
+
+        .custom-fields {
+            margin-top: 15px;
+            display: none;
+        }
+
+        .custom-fields input {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+
+        .submit-btn {
+            margin-top: 30px;
+            width: 100%;
+            padding: 15px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            font-size: 18px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.2s;
+            disabled: opacity 0.5;
+        }
+
+        .submit-btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+        }
+
+        .submit-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .loading {
+            display: none;
+            text-align: center;
+            margin-top: 30px;
+        }
+
+        .spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #667eea;
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 20px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .results-section {
+            display: none;
+            margin-top: 40px;
+        }
+
+        .result-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            padding-bottom: 10px;
+            border-bottom: 2px solid #e0e0e0;
+        }
+
+        .result-header h2 {
+            color: #333;
+        }
+
+        .doc-type-badge {
+            padding: 8px 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 20px;
+            font-weight: 600;
+        }
+
+        .result-grid {
+            display: grid;
+            gap: 20px;
+        }
+
+        .result-card {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 10px;
+            border-left: 4px solid #667eea;
+        }
+
+        .result-card h3 {
+            color: #667eea;
+            margin-bottom: 15px;
+            font-size: 1.2em;
+        }
+
+        .field-item {
+            background: white;
+            padding: 12px;
+            margin-bottom: 10px;
+            border-radius: 5px;
+            display: flex;
+            justify-content: space-between;
+            align-items: start;
+        }
+
+        .field-name {
+            font-weight: 600;
+            color: #555;
+            min-width: 150px;
+        }
+
+        .field-value {
+            flex: 1;
+            color: #333;
+            word-break: break-word;
+            margin-left: 20px;
+        }
+
+        .field-value.null {
+            color: #999;
+            font-style: italic;
+        }
+
+        .confidence {
+            font-size: 0.85em;
+            color: #888;
+            margin-left: 10px;
+        }
+
+        .metadata-section {
+            background: #f0f4ff;
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 20px;
+        }
+
+        .metadata-section h4 {
+            color: #667eea;
+            margin-bottom: 10px;
+        }
+
+        .metadata-item {
+            display: flex;
+            justify-content: space-between;
+            padding: 5px 0;
+            border-bottom: 1px solid #e0e0e0;
+        }
+
+        .metadata-item:last-child {
+            border-bottom: none;
+        }
+
+        .error-message {
+            background: #ffe0e0;
+            color: #d00;
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 20px;
+            display: none;
+        }
+
+        .success-message {
+            background: #e0ffe0;
+            color: #0a0;
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 20px;
+            display: none;
+        }
+
+        .new-test-btn {
+            margin-top: 20px;
+            padding: 12px 30px;
+            background: white;
+            color: #667eea;
+            border: 2px solid #667eea;
+            border-radius: 30px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .new-test-btn:hover {
+            background: #667eea;
+            color: white;
+        }
+
+        .json-view {
+            background: #2d2d2d;
+            color: #f8f8f2;
+            padding: 20px;
+            border-radius: 8px;
+            overflow-x: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+            line-height: 1.5;
+            margin-top: 20px;
+        }
+
+        .toggle-json {
+            margin-top: 10px;
+            padding: 8px 16px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+
+        .toggle-json:hover {
+            background: #764ba2;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🤖 文档智能提取测试</h1>
+            <p>支持自动识别 IBAN、发票、对账单、收据等文档类型</p>
+        </div>
+
+        <div class="main-card">
+            <div class="upload-section" id="uploadSection">
+                <div class="upload-icon">📄</div>
+                <h2>选择文档文件</h2>
+                <p style="margin: 15px 0; color: #666;">支持 PDF、图片(JPG/PNG)、Excel、CSV 格式</p>
+
+                <div class="file-input-wrapper">
+                    <input type="file" id="fileInput" accept=".pdf,.jpg,.jpeg,.png,.xlsx,.xls,.csv">
+                    <label for="fileInput" class="file-input-label">选择文件</label>
+                </div>
+
+                <p class="or-text">或将文件拖拽到此处</p>
+
+                <div id="fileInfo" style="margin-top: 20px; display: none;">
+                    <p style="color: #667eea; font-weight: 600;">
+                        已选择: <span id="fileName"></span>
+                    </p>
+                </div>
+            </div>
+
+            <div class="mode-selector">
+                <h3>选择提取模式</h3>
+                <div class="mode-options">
+                    <div class="mode-option">
+                        <input type="radio" id="autoMode" name="mode" value="auto" checked>
+                        <label for="autoMode">
+                            <h4>🔍 智能识别</h4>
+                            <p>自动识别文档类型并提取相应字段</p>
+                        </label>
+                    </div>
+                    <div class="mode-option">
+                        <input type="radio" id="customMode" name="mode" value="custom">
+                        <label for="customMode">
+                            <h4>⚙️ 自定义字段</h4>
+                            <p>手动指定要提取的字段</p>
+                        </label>
+                    </div>
+                </div>
+                <div class="custom-fields" id="customFields">
+                    <input type="text" id="fieldsInput" placeholder="输入字段名，用逗号分隔，例如: invoice_number, total_amount, date">
+                </div>
+            </div>
+
+            <button class="submit-btn" id="submitBtn" onclick="processDocument()" disabled>
+                开始提取
+            </button>
+
+            <div class="loading" id="loading">
+                <div class="spinner"></div>
+                <p>正在处理文档，请稍候...</p>
+            </div>
+
+            <div class="error-message" id="errorMessage"></div>
+            <div class="success-message" id="successMessage"></div>
+
+            <div class="results-section" id="resultsSection">
+                <div class="result-header">
+                    <h2>提取结果</h2>
+                    <div id="docTypeBadge" class="doc-type-badge"></div>
+                </div>
+
+                <div class="result-grid">
+                    <div class="result-card">
+                        <h3>📊 提取的字段</h3>
+                        <div id="extractedFields"></div>
+                    </div>
+
+                    <div class="metadata-section">
+                        <h4>📈 提取统计</h4>
+                        <div id="metadata"></div>
+                    </div>
+                </div>
+
+                <button class="toggle-json" onclick="toggleJson()">查看 JSON 响应</button>
+                <div class="json-view" id="jsonView" style="display: none;">
+                    <pre id="jsonContent"></pre>
+                </div>
+
+                <button class="new-test-btn" onclick="resetForm()">
+                    测试新文档
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let selectedFile = null;
+        let lastResponse = null;
+
+        // API 地址配置
+        const API_BASE_URL = 'http://localhost:8000';
+
+        // 文件拖拽处理
+        const uploadSection = document.getElementById('uploadSection');
+
+        uploadSection.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadSection.classList.add('dragover');
+        });
+
+        uploadSection.addEventListener('dragleave', (e) => {
+            e.preventDefault();
+            uploadSection.classList.remove('dragover');
+        });
+
+        uploadSection.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadSection.classList.remove('dragover');
+
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                handleFileSelect(files[0]);
+            }
+        });
+
+        // 文件选择处理
+        document.getElementById('fileInput').addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                handleFileSelect(e.target.files[0]);
+            }
+        });
+
+        // 模式切换
+        document.getElementById('customMode').addEventListener('change', (e) => {
+            if (e.target.checked) {
+                document.getElementById('customFields').style.display = 'block';
+            }
+        });
+
+        document.getElementById('autoMode').addEventListener('change', (e) => {
+            if (e.target.checked) {
+                document.getElementById('customFields').style.display = 'none';
+            }
+        });
+
+        function handleFileSelect(file) {
+            selectedFile = file;
+            document.getElementById('fileName').textContent = file.name;
+            document.getElementById('fileInfo').style.display = 'block';
+            document.getElementById('submitBtn').disabled = false;
+
+            // 清除之前的结果
+            document.getElementById('resultsSection').style.display = 'none';
+            document.getElementById('errorMessage').style.display = 'none';
+            document.getElementById('successMessage').style.display = 'none';
+        }
+
+        async function processDocument() {
+            if (!selectedFile) {
+                showError('请选择文件');
+                return;
+            }
+
+            const mode = document.querySelector('input[name="mode"]:checked').value;
+            const submitBtn = document.getElementById('submitBtn');
+            const loading = document.getElementById('loading');
+
+            // 显示加载状态
+            submitBtn.disabled = true;
+            loading.style.display = 'block';
+            document.getElementById('errorMessage').style.display = 'none';
+            document.getElementById('successMessage').style.display = 'none';
+            document.getElementById('resultsSection').style.display = 'none';
+
+            try {
+                const formData = new FormData();
+                formData.append('file', selectedFile);
+
+                let endpoint = '/extract';
+
+                if (mode === 'auto') {
+                    endpoint = '/extract/auto';
+                } else {
+                    const fields = document.getElementById('fieldsInput').value.trim();
+                    if (!fields) {
+                        showError('请输入要提取的字段');
+                        return;
+                    }
+                    formData.append('fields', fields);
+                    formData.append('processing_level', 'vision');
+                }
+
+                const response = await fetch(API_BASE_URL + endpoint, {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const data = await response.json();
+                lastResponse = data;
+
+                if (response.ok && data.success) {
+                    showResults(data);
+                    showSuccess('文档处理成功！');
+                } else {
+                    showError(data.detail || '处理失败，请重试');
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                showError('连接服务器失败，请确保服务器正在运行（' + API_BASE_URL + '）');
+            } finally {
+                submitBtn.disabled = false;
+                loading.style.display = 'none';
+            }
+        }
+
+        function showResults(data) {
+            const resultsSection = document.getElementById('resultsSection');
+            const extractedFields = document.getElementById('extractedFields');
+            const metadata = document.getElementById('metadata');
+            const docTypeBadge = document.getElementById('docTypeBadge');
+
+            // 显示文档类型
+            if (data.metadata && data.metadata.document_type) {
+                const typeNames = {
+                    'iban_document': 'IBAN 文档',
+                    'invoice': '发票',
+                    'bank_statement': '银行对账单',
+                    'receipt': '收据',
+                    'general_image': '通用文档'
+                };
+                docTypeBadge.textContent = typeNames[data.metadata.document_type] || data.metadata.document_type;
+                docTypeBadge.style.display = 'block';
+            } else {
+                docTypeBadge.style.display = 'none';
+            }
+
+            // 显示提取的字段
+            extractedFields.innerHTML = '';
+            for (const [fieldName, fieldData] of Object.entries(data.fields)) {
+                const fieldItem = document.createElement('div');
+                fieldItem.className = 'field-item';
+
+                let value = fieldData.value;
+                let valueClass = '';
+
+                if (value === null || value === undefined) {
+                    value = '(未找到)';
+                    valueClass = 'null';
+                } else if (typeof value === 'object') {
+                    value = JSON.stringify(value, null, 2);
+                }
+
+                const confidence = fieldData.confidence ?
+                    `<span class="confidence">(置信度: ${(fieldData.confidence * 100).toFixed(1)}%)</span>` : '';
+
+                fieldItem.innerHTML = `
+                    <div class="field-name">${formatFieldName(fieldName)}</div>
+                    <div class="field-value ${valueClass}">${value}${confidence}</div>
+                `;
+                extractedFields.appendChild(fieldItem);
+            }
+
+            // 显示元数据
+            metadata.innerHTML = '';
+            if (data.summary) {
+                addMetadataItem('提取字段数', `${data.summary.extracted_fields} / ${data.summary.total_fields}`);
+                addMetadataItem('提取成功率', `${(data.summary.extraction_rate * 100).toFixed(1)}%`);
+                if (data.summary.avg_confidence > 0) {
+                    addMetadataItem('平均置信度', `${(data.summary.avg_confidence * 100).toFixed(1)}%`);
+                }
+            }
+            if (data.metadata) {
+                if (data.metadata.processing_time_ms) {
+                    addMetadataItem('处理时间', `${data.metadata.processing_time_ms} ms`);
+                }
+                if (data.metadata.methods_used) {
+                    addMetadataItem('使用方法', data.metadata.methods_used.join(', '));
+                }
+            }
+
+            // 显示 JSON
+            document.getElementById('jsonContent').textContent = JSON.stringify(data, null, 2);
+
+            resultsSection.style.display = 'block';
+        }
+
+        function formatFieldName(fieldName) {
+            // 格式化字段名称为更友好的显示
+            const nameMap = {
+                'iban': 'IBAN',
+                'swift_code': 'SWIFT/BIC 代码',
+                'bank_name': '银行名称',
+                'account_holder': '账户持有人',
+                'bank_address': '银行地址',
+                'invoice_number': '发票号',
+                'date': '日期',
+                'total_amount': '总金额',
+                'vendor_name': '供应商',
+                'customer_name': '客户名称',
+                'items': '明细项',
+                'tax_amount': '税额',
+                'account_number': '账号',
+                'statement_period': '对账期间',
+                'opening_balance': '期初余额',
+                'closing_balance': '期末余额',
+                'transactions': '交易明细',
+                'total_deposits': '总存入',
+                'total_withdrawals': '总支出',
+                'receipt_number': '收据号',
+                'payment_method': '支付方式',
+                'merchant_name': '商家名称',
+                'description': '描述',
+                'main_content': '主要内容',
+                'text_found': '识别的文字',
+                'objects_detected': '检测到的对象'
+            };
+
+            return nameMap[fieldName] || fieldName.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+        }
+
+        function addMetadataItem(label, value) {
+            const item = document.createElement('div');
+            item.className = 'metadata-item';
+            item.innerHTML = `
+                <span style="color: #666;">${label}:</span>
+                <span style="font-weight: 600;">${value}</span>
+            `;
+            document.getElementById('metadata').appendChild(item);
+        }
+
+        function toggleJson() {
+            const jsonView = document.getElementById('jsonView');
+            jsonView.style.display = jsonView.style.display === 'none' ? 'block' : 'none';
+        }
+
+        function showError(message) {
+            const errorDiv = document.getElementById('errorMessage');
+            errorDiv.textContent = '❌ ' + message;
+            errorDiv.style.display = 'block';
+            document.getElementById('successMessage').style.display = 'none';
+        }
+
+        function showSuccess(message) {
+            const successDiv = document.getElementById('successMessage');
+            successDiv.textContent = '✅ ' + message;
+            successDiv.style.display = 'block';
+            document.getElementById('errorMessage').style.display = 'none';
+        }
+
+        function resetForm() {
+            selectedFile = null;
+            document.getElementById('fileInput').value = '';
+            document.getElementById('fileInfo').style.display = 'none';
+            document.getElementById('submitBtn').disabled = true;
+            document.getElementById('resultsSection').style.display = 'none';
+            document.getElementById('errorMessage').style.display = 'none';
+            document.getElementById('successMessage').style.display = 'none';
+            document.getElementById('fieldsInput').value = '';
+            document.getElementById('autoMode').checked = true;
+            document.getElementById('customFields').style.display = 'none';
+        }
+
+        // 检查服务器状态
+        async function checkServerStatus() {
+            try {
+                const response = await fetch(API_BASE_URL + '/');
+                if (response.ok) {
+                    console.log('✅ 服务器运行正常');
+                } else {
+                    showError('服务器响应异常，请检查服务器状态');
+                }
+            } catch (error) {
+                showError('无法连接到服务器，请确保服务器正在运行（' + API_BASE_URL + '）');
+                console.error('请运行: python -m uvicorn api.main:app --reload');
+            }
+        }
+
+        // 页面加载时检查服务器
+        window.addEventListener('load', () => {
+            checkServerStatus();
+        });
+    </script>
+</body>
+</html>
