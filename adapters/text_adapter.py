@@ -185,6 +185,38 @@ class TextAdapter(BaseAdapter):
                 r'Branch\s+Address\s*:?\s*([^\n]+)',
                 r'Address\s*:?\s*([^\n]+)(?=.*Bank)',
                 r'Location\s*:?\s*([^\n]+)'
+            ],
+            # Enhanced bank statement patterns
+            'card_account_number': [
+                r'(?:Card\s+Account\s+Number|Card\s+Number|Account\s+Number)\s*:?\s*(\d{4}\s*(?:XX+|X{4})\s*(?:XX+|X{4})\s*\d{4})',
+                r'(?:卡账号|卡号)\s*:?\s*(\d{4}\s*(?:XX+|X{4})\s*(?:XX+|X{4})\s*\d{4})',
+                r'(\d{4}\s*(?:XX+|X{4})\s*(?:XX+|X{4})\s*\d{4})'  # Standalone masked card number pattern
+            ],
+            'statement_period': [
+                r'(?:Statement\s+Period|Period|对账期间)\s*:?\s*From\s*:?\s*([^T]+?)\s+To\s*:?\s*([^\n]+)',
+                r'From\s*:?\s*([^T]+?)\s+To\s*:?\s*([^\n]+)',
+                r'(?:对账期间|账单周期)\s*:?\s*([^到]+?)(?:到|至)\s*([^\n]+)',
+                r'(\d{1,2}(?:st|nd|rd|th)?\s+\w{3}\s+\d{4})\s*(?:to|To)\s*(\d{1,2}(?:st|nd|rd|th)?\s+\w{3}\s+\d{4})'
+            ],
+            'opening_balance': [
+                r'(?:OPENING\s+BALANCE|Opening\s+Balance|期初余额)\s*:?\s*([\d,]+\.?\d*)',
+                r'(?:Previous\s+Balance|Balance\s+Forward)\s*:?\s*([\d,]+\.?\d*)',
+                r'(?:Balance\s+Brought\s+Forward)\s*:?\s*([\d,]+\.?\d*)'
+            ],
+            'closing_balance': [
+                r'(?:CLOSING\s+BALANCE|Closing\s+Balance|期末余额)\s*:?\s*([\d,]+\.?\d*)',
+                r'(?:Total\s+Payment\s+Due|Amount\s+Due|New\s+Balance)\s*:?\s*([\d,]+\.?\d*)',
+                r'(?:Current\s+Balance|Statement\s+Balance)\s*:?\s*([\d,]+\.?\d*)',
+                r'(?:Total\s+Outstanding|Outstanding\s+Balance)\s*:?\s*([\d,]+\.?\d*)'
+            ],
+            'minimum_payment': [
+                r'(?:Minimum\s+Payment|Min\s+Payment|最低还款额)\s*:?\s*([\d,]+\.?\d*)',
+                r'(?:Minimum\s+Amount\s+Due)\s*:?\s*([\d,]+\.?\d*)'
+            ],
+            'due_date': [
+                r'(?:Due\s+Date|Payment\s+Due\s+Date|到期日)\s*:?\s*(\d{1,2}[-/]\d{1,2}[-/]\d{2,4})',
+                r'(?:Payment\s+Due\s+By)\s*:?\s*(\d{1,2}[-/]\d{1,2}[-/]\d{2,4})',
+                r'(?:Due\s+Date|到期日)\s*:?\s*(\d{1,2}(?:st|nd|rd|th)?\s+\w{3}\s+\d{4})'
             ]
         }
 
@@ -198,7 +230,14 @@ class TextAdapter(BaseAdapter):
         for pattern in patterns:
             match = re.search(pattern, text, re.IGNORECASE | re.MULTILINE)
             if match:
-                value = match.group(1).strip()
+                # Special handling for statement_period which has two capture groups
+                if field_name.lower() == 'statement_period' and len(match.groups()) >= 2:
+                    from_date = match.group(1).strip()
+                    to_date = match.group(2).strip()
+                    value = f"From: {from_date} To: {to_date}"
+                else:
+                    value = match.group(1).strip()
+
                 # Clean up the value
                 value = self._clean_extracted_value(value, field_name)
                 if value:
@@ -277,6 +316,31 @@ class TextAdapter(BaseAdapter):
             value = value.strip()
             value = re.sub(r'[.,;:]+$', '', value)  # Remove trailing punctuation
             # Keep titles like Mr., Mrs., etc. as they are part of the formal name
+
+        elif 'card_account_number' in field_name.lower():
+            # Clean card account number - preserve masked format
+            value = re.sub(r'\s+', ' ', value)  # Normalize spaces
+            value = value.strip()
+
+        elif 'statement_period' in field_name.lower():
+            # Clean statement period
+            value = value.strip()
+            # Remove trailing punctuation
+            value = re.sub(r'[.,;:]+$', '', value)
+
+        elif 'balance' in field_name.lower() or 'payment' in field_name.lower():
+            # Clean balance and payment amounts
+            value = re.sub(r'[^\d.,\-]', '', value)
+            value = value.replace(',', '')
+            try:
+                return float(value) if value else None
+            except:
+                return value
+
+        elif 'due_date' in field_name.lower():
+            # Clean due date
+            value = value.strip()
+            value = re.sub(r'[.,;:]+$', '', value)
 
         # Remove quotes if present
         value = value.strip('"\'')

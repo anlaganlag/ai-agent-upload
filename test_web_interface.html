@@ -525,6 +525,39 @@
             document.getElementById('resultsSection').style.display = 'none';
             document.getElementById('errorMessage').style.display = 'none';
             document.getElementById('successMessage').style.display = 'none';
+
+            // 检查是否是图片文件并更新UI
+            const fileName = file.name.toLowerCase();
+            const isImage = fileName.endsWith('.jpg') || fileName.endsWith('.jpeg') ||
+                           fileName.endsWith('.png') || fileName.endsWith('.gif') ||
+                           fileName.endsWith('.webp');
+
+            if (isImage) {
+                // 图片文件，隐藏模式选择器，显示图片识别提示
+                document.querySelector('.mode-selector').style.display = 'none';
+                document.getElementById('submitBtn').textContent = '🔍 开始图片识别';
+
+                // 添加图片识别提示
+                const fileInfo = document.getElementById('fileInfo');
+                if (!document.getElementById('imageHint')) {
+                    const hint = document.createElement('p');
+                    hint.id = 'imageHint';
+                    hint.style.color = '#667eea';
+                    hint.style.marginTop = '10px';
+                    hint.innerHTML = '🎯 检测到图片文件，将进行智能识别并提供产品推荐';
+                    fileInfo.appendChild(hint);
+                }
+            } else {
+                // 非图片文件，显示模式选择器
+                document.querySelector('.mode-selector').style.display = 'block';
+                document.getElementById('submitBtn').textContent = '开始提取';
+
+                // 移除图片识别提示
+                const imageHint = document.getElementById('imageHint');
+                if (imageHint) {
+                    imageHint.remove();
+                }
+            }
         }
 
         async function processDocument() {
@@ -548,33 +581,61 @@
                 const formData = new FormData();
                 formData.append('file', selectedFile);
 
+                // 检查是否是图片文件
+                const fileName = selectedFile.name.toLowerCase();
+                const isImage = fileName.endsWith('.jpg') || fileName.endsWith('.jpeg') ||
+                               fileName.endsWith('.png') || fileName.endsWith('.gif') ||
+                               fileName.endsWith('.webp');
+
                 let endpoint = '/extract';
 
-                if (mode === 'auto') {
-                    endpoint = '/extract/auto';
-                } else {
-                    const fields = document.getElementById('fieldsInput').value.trim();
-                    if (!fields) {
-                        showError('请输入要提取的字段');
-                        return;
+                if (isImage) {
+                    // 图片文件使用图像识别接口
+                    endpoint = '/analyze/image';
+                    formData.append('language', 'zh'); // 默认使用中文推荐
+
+                    const response = await fetch(API_BASE_URL + endpoint, {
+                        method: 'POST',
+                        body: formData
+                    });
+
+                    const data = await response.json();
+                    lastResponse = data;
+
+                    if (response.ok && data.success) {
+                        showImageResults(data);
+                        showSuccess('图片识别成功！');
+                    } else {
+                        showError(data.detail || '处理失败，请重试');
                     }
-                    formData.append('fields', fields);
-                    formData.append('processing_level', 'vision');
-                }
-
-                const response = await fetch(API_BASE_URL + endpoint, {
-                    method: 'POST',
-                    body: formData
-                });
-
-                const data = await response.json();
-                lastResponse = data;
-
-                if (response.ok && data.success) {
-                    showResults(data);
-                    showSuccess('文档处理成功！');
                 } else {
-                    showError(data.detail || '处理失败，请重试');
+                    // 非图片文件使用原有的文档提取逻辑
+                    if (mode === 'auto') {
+                        endpoint = '/extract/auto';
+                    } else {
+                        const fields = document.getElementById('fieldsInput').value.trim();
+                        if (!fields) {
+                            showError('请输入要提取的字段');
+                            return;
+                        }
+                        formData.append('fields', fields);
+                        formData.append('processing_level', 'vision');
+                    }
+
+                    const response = await fetch(API_BASE_URL + endpoint, {
+                        method: 'POST',
+                        body: formData
+                    });
+
+                    const data = await response.json();
+                    lastResponse = data;
+
+                    if (response.ok && data.success) {
+                        showResults(data);
+                        showSuccess('文档处理成功！');
+                    } else {
+                        showError(data.detail || '处理失败，请重试');
+                    }
                 }
             } catch (error) {
                 console.error('Error:', error);
@@ -583,6 +644,80 @@
                 submitBtn.disabled = false;
                 loading.style.display = 'none';
             }
+        }
+
+        function showImageResults(data) {
+            const resultsSection = document.getElementById('resultsSection');
+            const extractedFields = document.getElementById('extractedFields');
+            const metadata = document.getElementById('metadata');
+            const docTypeBadge = document.getElementById('docTypeBadge');
+
+            // 显示图片类别
+            const categoryNames = {
+                'house': '🏠 房产',
+                'luxury_car': '🏎️ 豪车',
+                'car': '🚗 汽车',
+                'credit_card': '💳 信用卡',
+                'jewelry': '💎 珠宝',
+                'travel': '✈️ 旅行',
+                'electronics': '📱 电子产品',
+                'vacation': '🏖️ 度假',
+                'shopping': '🛍️ 购物',
+                'bank_statement': '📊 银行账单',
+                'investment': '📈 投资',
+                'other': '📷 其他'
+            };
+
+            docTypeBadge.textContent = categoryNames[data.category] || data.category;
+            docTypeBadge.style.display = 'block';
+
+            // 显示识别结果
+            extractedFields.innerHTML = '';
+
+            // 添加推荐内容
+            const recommendItem = document.createElement('div');
+            recommendItem.className = 'field-item';
+            recommendItem.style.background = '#f0f4ff';
+            recommendItem.style.borderLeft = '4px solid #667eea';
+            recommendItem.innerHTML = `
+                <div style="padding: 10px; width: 100%;">
+                    <h4 style="color: #667eea; margin-bottom: 10px;">💡 智能推荐</h4>
+                    <p style="font-size: 1.1em; line-height: 1.6;">${data.recommendation}</p>
+                    ${data.confidence > 0 ? `<p style="color: #888; margin-top: 10px; font-size: 0.9em;">识别置信度: ${(data.confidence * 100).toFixed(0)}%</p>` : ''}
+                </div>
+            `;
+            extractedFields.appendChild(recommendItem);
+
+            // 添加相关产品
+            if (data.related_products && data.related_products.length > 0) {
+                const productsItem = document.createElement('div');
+                productsItem.className = 'field-item';
+                productsItem.innerHTML = `
+                    <div style="width: 100%;">
+                        <h4 style="color: #667eea; margin-bottom: 10px;">🎯 推荐产品</h4>
+                        <ul style="list-style: none; padding-left: 0;">
+                            ${data.related_products.map(product =>
+                                `<li style="padding: 5px 0; color: #555;">• ${product}</li>`
+                            ).join('')}
+                        </ul>
+                    </div>
+                `;
+                extractedFields.appendChild(productsItem);
+            }
+
+            // 显示元数据
+            metadata.innerHTML = '';
+            addMetadataItem('识别类型', '图片意图识别');
+            addMetadataItem('识别类别', data.category);
+            addMetadataItem('推荐语言', data.language === 'zh' ? '中文' : data.language);
+            if (data.confidence) {
+                addMetadataItem('置信度', `${(data.confidence * 100).toFixed(0)}%`);
+            }
+
+            // 显示 JSON
+            document.getElementById('jsonContent').textContent = JSON.stringify(data, null, 2);
+
+            resultsSection.style.display = 'block';
         }
 
         function showResults(data) {
@@ -609,27 +744,94 @@
             // 显示提取的字段
             extractedFields.innerHTML = '';
             for (const [fieldName, fieldData] of Object.entries(data.fields)) {
-                const fieldItem = document.createElement('div');
-                fieldItem.className = 'field-item';
+                // 特殊处理交易明细字段
+                if (fieldName === 'transactions' && fieldData.value && Array.isArray(fieldData.value)) {
+                    const transactions = fieldData.value;
 
-                let value = fieldData.value;
-                let valueClass = '';
+                    // 创建交易明细卡片
+                    const transCard = document.createElement('div');
+                    transCard.className = 'result-card';
+                    transCard.style.marginBottom = '20px';
 
-                if (value === null || value === undefined) {
-                    value = '(未找到)';
-                    valueClass = 'null';
-                } else if (typeof value === 'object') {
-                    value = JSON.stringify(value, null, 2);
+                    let transHTML = `
+                        <h3 style="color: #667eea; margin-bottom: 15px;">
+                            💳 交易明细 (${transactions.length} 笔交易)
+                        </h3>
+                        <div style="overflow-x: auto;">
+                            <table style="width: 100%; border-collapse: collapse;">
+                                <thead>
+                                    <tr style="background: #f0f4ff;">
+                                        <th style="padding: 10px; text-align: left; border-bottom: 2px solid #667eea;">日期</th>
+                                        <th style="padding: 10px; text-align: left; border-bottom: 2px solid #667eea;">描述</th>
+                                        <th style="padding: 10px; text-align: right; border-bottom: 2px solid #667eea;">金额</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                    `;
+
+                    let totalAmount = 0;
+                    transactions.forEach((trans, idx) => {
+                        const amount = parseFloat(trans.amount) || 0;
+                        totalAmount += amount;
+
+                        const bgColor = idx % 2 === 0 ? '#ffffff' : '#f8f9fa';
+                        transHTML += `
+                            <tr style="background: ${bgColor};">
+                                <td style="padding: 8px; border-bottom: 1px solid #e0e0e0;">
+                                    ${trans.post_date || trans.date || '-'}
+                                </td>
+                                <td style="padding: 8px; border-bottom: 1px solid #e0e0e0;">
+                                    ${trans.description || '-'}
+                                </td>
+                                <td style="padding: 8px; text-align: right; border-bottom: 1px solid #e0e0e0; font-weight: 600;">
+                                    ${amount.toFixed(2)}
+                                </td>
+                            </tr>
+                        `;
+                    });
+
+                    // 添加总计行
+                    transHTML += `
+                                <tr style="background: #f0f4ff; font-weight: bold;">
+                                    <td colspan="2" style="padding: 10px; border-top: 2px solid #667eea;">
+                                        总计
+                                    </td>
+                                    <td style="padding: 10px; text-align: right; border-top: 2px solid #667eea; color: #667eea;">
+                                        ${totalAmount.toFixed(2)}
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    `;
+
+                    transCard.innerHTML = transHTML;
+                    extractedFields.appendChild(transCard);
+
+                } else {
+                    // 普通字段处理
+                    const fieldItem = document.createElement('div');
+                    fieldItem.className = 'field-item';
+
+                    let value = fieldData.value;
+                    let valueClass = '';
+
+                    if (value === null || value === undefined) {
+                        value = '(未找到)';
+                        valueClass = 'null';
+                    } else if (typeof value === 'object') {
+                        value = JSON.stringify(value, null, 2);
+                    }
+
+                    const confidence = fieldData.confidence ?
+                        `<span class="confidence">(置信度: ${(fieldData.confidence * 100).toFixed(1)}%)</span>` : '';
+
+                    fieldItem.innerHTML = `
+                        <div class="field-name">${formatFieldName(fieldName)}</div>
+                        <div class="field-value ${valueClass}">${value}${confidence}</div>
+                    `;
+                    extractedFields.appendChild(fieldItem);
                 }
-
-                const confidence = fieldData.confidence ?
-                    `<span class="confidence">(置信度: ${(fieldData.confidence * 100).toFixed(1)}%)</span>` : '';
-
-                fieldItem.innerHTML = `
-                    <div class="field-name">${formatFieldName(fieldName)}</div>
-                    <div class="field-value ${valueClass}">${value}${confidence}</div>
-                `;
-                extractedFields.appendChild(fieldItem);
             }
 
             // 显示元数据
@@ -684,7 +886,9 @@
                 'description': '描述',
                 'main_content': '主要内容',
                 'text_found': '识别的文字',
-                'objects_detected': '检测到的对象'
+                'objects_detected': '检测到的对象',
+                'card_account_number': '卡账号',
+                'transactions': '交易明细'
             };
 
             return nameMap[fieldName] || fieldName.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
@@ -724,12 +928,20 @@
             document.getElementById('fileInput').value = '';
             document.getElementById('fileInfo').style.display = 'none';
             document.getElementById('submitBtn').disabled = true;
+            document.getElementById('submitBtn').textContent = '开始提取';
             document.getElementById('resultsSection').style.display = 'none';
             document.getElementById('errorMessage').style.display = 'none';
             document.getElementById('successMessage').style.display = 'none';
             document.getElementById('fieldsInput').value = '';
             document.getElementById('autoMode').checked = true;
             document.getElementById('customFields').style.display = 'none';
+            document.querySelector('.mode-selector').style.display = 'block';
+
+            // 移除图片识别提示
+            const imageHint = document.getElementById('imageHint');
+            if (imageHint) {
+                imageHint.remove();
+            }
         }
 
         // 检查服务器状态

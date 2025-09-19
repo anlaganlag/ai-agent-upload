@@ -255,11 +255,22 @@ async def extract_document_auto(
                 multilingual = MultilingualAdapter()
 
                 # Extract using multilingual adapter
-                # Convert text to bytes for the adapter
-                text_bytes = text_content.encode('utf-8')
-                start_time = time.time()
-                ml_results = await multilingual.extract(text_bytes, detected_fields, {})
-                processing_time = time.time() - start_time
+                # If we're extracting transactions, pass the original PDF content
+                if 'transactions' in detected_fields and file_type == 'pdf':
+                    # Pass PDF bytes directly for table extraction
+                    start_time = time.time()
+                    ml_results = await multilingual.extract(
+                        file_content,  # Pass PDF bytes
+                        detected_fields,
+                        {'file_type': 'pdf'}  # Indicate it's a PDF
+                    )
+                    processing_time = time.time() - start_time
+                else:
+                    # Convert text to bytes for the adapter
+                    text_bytes = text_content.encode('utf-8')
+                    start_time = time.time()
+                    ml_results = await multilingual.extract(text_bytes, detected_fields, {})
+                    processing_time = time.time() - start_time
 
                 # Build processing result
                 result = processor._build_result(
@@ -279,14 +290,41 @@ async def extract_document_auto(
 
                 logger.info(f"Auto-detected fields for {file_type}: {detected_fields}")
 
-                # Process with detected fields
-                result = await processor.extract(
-                    file_content=file_content,
-                    filename=file.filename,
-                    fields=detected_fields,  # Use detected fields instead of 'auto'
-                    processing_level='text',  # Use text extraction
-                    options={'document_type': 'auto_detected'}
-                )
+                # Check if this is a bank statement with transactions
+                if 'transactions' in detected_fields and file_type == 'pdf':
+                    # Use multilingual adapter for transaction extraction
+                    from adapters.multilingual_adapter import MultilingualAdapter
+                    multilingual = MultilingualAdapter()
+
+                    start_time = time.time()
+                    ml_results = await multilingual.extract(
+                        file_content,  # Pass PDF bytes
+                        detected_fields,
+                        {'file_type': 'pdf'}  # Indicate it's a PDF
+                    )
+                    processing_time = time.time() - start_time
+
+                    # Build processing result
+                    result = processor._build_result(
+                        results=ml_results,
+                        fields=detected_fields,
+                        methods_used=['table_extraction'],
+                        processing_time=processing_time,
+                        file_info={
+                            'filename': file.filename,
+                            'file_type': file_type,
+                            'size_bytes': len(file_content)
+                        }
+                    )
+                else:
+                    # Process with detected fields
+                    result = await processor.extract(
+                        file_content=file_content,
+                        filename=file.filename,
+                        fields=detected_fields,  # Use detected fields instead of 'auto'
+                        processing_level='text',  # Use text extraction
+                        options={'document_type': 'auto_detected'}
+                    )
         else:
             # For images, use vision API with auto detection
             result = await processor.extract(
@@ -321,6 +359,67 @@ async def extract_document_auto(
         raise HTTPException(
             status_code=500,
             detail=f"Auto extraction failed: {str(e)}"
+        )
+
+
+@app.post("/analyze/image")
+async def analyze_image_intent(
+    file: UploadFile = File(..., description="Image file to analyze"),
+    language: str = Form("en", description="Language for recommendation (en, zh, ar)")
+):
+    """
+    Analyze image and provide product recommendations
+
+    This endpoint:
+    1. Identifies what's in the image (house, car, etc.)
+    2. Provides relevant financial product recommendations
+    3. Supports multiple languages (English, Chinese, Arabic)
+
+    - **file**: Image file (JPG, PNG, etc.)
+    - **language**: Language code for recommendations
+    """
+    # Validate file type
+    if not file.filename.lower().endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp')):
+        raise HTTPException(
+            status_code=400,
+            detail="Please upload an image file (JPG, PNG, GIF, or WebP)"
+        )
+
+    # Validate file size
+    max_size = settings.max_file_size_mb * 1024 * 1024
+    file_content = await file.read()
+
+    if len(file_content) > max_size:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File size exceeds maximum of {settings.max_file_size_mb}MB"
+        )
+
+    try:
+        # Use image intent adapter
+        from adapters.image_intent_adapter import ImageIntentAdapter
+        intent_adapter = ImageIntentAdapter()
+
+        # Analyze image
+        result = await intent_adapter.recognize_and_recommend(
+            image_content=file_content,
+            language=language
+        )
+
+        return {
+            "success": result["success"],
+            "category": result["category"],
+            "recommendation": result["recommendation"],
+            "confidence": result["confidence"],
+            "related_products": result["products"],
+            "language": result["language"]
+        }
+
+    except Exception as e:
+        logger.error(f"Image analysis failed: {str(e)}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Image analysis failed: {str(e)}"
         )
 
 

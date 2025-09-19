@@ -1,0 +1,28 @@
+{
+  "card_account_number": "4421 XXXX XXXX 8624",
+  "statement_period": "From: 5th Aug 2025 To: 10th Aug 2025",
+  "opening_balance": 0.0,
+  "transactions": [
+    {
+      "date": "06 AUG",
+      "description": "ANNUAL MEMBERSHIP FEE",
+      "amount": 999.0
+    },
+    {
+      "date": "06 AUG",
+      "description": "VAT ON ANNUAL MEMBERSHIP FEE",
+      "amount": 49.95
+    },
+    {
+      "date": "10 AUG",
+      "description": "VIRGIN MOBILE UAE (EIT DUBAI ARE",
+      "amount": 105.0
+    },
+    {
+      "date": "10 AUG",
+      "description": "VIRGIN MOBILE UAE (EIT DUBAI ARE",
+      "amount": 130.0
+    }
+  ],
+  "closing_balance": 1283.95
+}

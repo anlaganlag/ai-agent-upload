@@ -1,0 +1,27 @@
+{
+  "card_account_number": {
+    "extracted": true,
+    "value": "4421 XXXX XXXX 8624",
+    "confidence": 0.85
+  },
+  "statement_period": {
+    "extracted": true,
+    "value": "From: 5th Aug 2025 \u0649\u0644\u0625 To: 10th Aug 2025",
+    "confidence": 0.85
+  },
+  "opening_balance": {
+    "extracted": false,
+    "value": null,
+    "confidence": 0.0
+  },
+  "closing_balance": {
+    "extracted": true,
+    "value": 1297.2,
+    "confidence": 0.85
+  },
+  "transactions": {
+    "extracted": true,
+    "value": 5,
+    "confidence": 0.75
+  }
+}

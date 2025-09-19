@@ -1,0 +1,90 @@
+{
+  "success": true,
+  "fields": {
+    "invoice_number": {
+      "value": null,
+      "extracted": false,
+      "confidence": 0.0,
+      "method": "multilingual_extraction",
+      "error": "Field 'invoice_number' not found in any language",
+      "warning": null
+    },
+    "date": {
+      "value": "Trxn. Date",
+      "extracted": true,
+      "confidence": 0.85,
+      "method": "multilingual_pattern_match",
+      "error": null,
+      "warning": null
+    },
+    "total_amount": {
+      "value": "ﻢــﻏﺮﻟا )ــ(ﻋ ﺮﻬــﺸﻟا ﻦــﻋ ﺪــﻳﺰﺗ ةﺪــﻤﻟ دﺪــﺴﻤﻟا ﺮــﻴﻏ ﻎــ(ﺒﻤﻟا ﻲــﻟﺎﻤ-إ وأ ةﺮــﺧﺄﺘﻤﻟا ﺔــﻌﻓﺪﻟا ﺪﻳﺪــﺴﺗ ﺮــﺧﺄﺗ لﺎــﺣ",
+      "extracted": true,
+      "confidence": 0.85,
+      "method": "multilingual_pattern_match",
+      "error": null,
+      "warning": null
+    },
+    "vendor_name": {
+      "value": null,
+      "extracted": false,
+      "confidence": 0.0,
+      "method": "multilingual_extraction",
+      "error": "Field 'vendor_name' not found in any language",
+      "warning": null
+    },
+    "customer_name": {
+      "value": null,
+      "extracted": false,
+      "confidence": 0.0,
+      "method": "multilingual_extraction",
+      "error": "Field 'customer_name' not found in any language",
+      "warning": null
+    },
+    "tax_amount": {
+      "value": null,
+      "extracted": false,
+      "confidence": 0.0,
+      "method": "multilingual_extraction",
+      "error": "Field 'tax_amount' not found in any language",
+      "warning": null
+    }
+  },
+  "summary": {
+    "total_fields": 6,
+    "extracted_fields": 2,
+    "extraction_rate": 0.33,
+    "avg_confidence": 0.85
+  },
+  "metadata": {
+    "processing_time_ms": 4.22,
+    "methods_used": [
+      "multilingual_extraction"
+    ],
+    "file_info": {
+      "filename": "statement.pdf",
+      "file_type": "pdf",
+      "size_bytes": 416761
+    },
+    "fallback_triggered": false,
+    "error": null
+  },
+  "errors": [
+    {
+      "field": "invoice_number",
+      "error": "Field 'invoice_number' not found in any language"
+    },
+    {
+      "field": "vendor_name",
+      "error": "Field 'vendor_name' not found in any language"
+    },
+    {
+      "field": "customer_name",
+      "error": "Field 'customer_name' not found in any language"
+    },
+    {
+      "field": "tax_amount",
+      "error": "Field 'tax_amount' not found in any language"
+    }
+  ]
+}

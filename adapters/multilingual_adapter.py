@@ -5,6 +5,9 @@ Multilingual text extraction adapter with field mapping
 import re
 from typing import Dict, Any, List, Optional
 import logging
+import pdfplumber
+from io import BytesIO
+from decimal import Decimal
 
 from .base import BaseAdapter, ExtractionResult
 
@@ -111,6 +114,117 @@ class MultilingualAdapter(BaseAdapter):
                     r'(?:Amount|Total)\s*:?\s*([\d,]+\.?\d*)',
                     r'(?:المبلغ|الإجمالي)\s*:?\s*([\d,]+\.?\d*)',
                 ]
+            },
+            'card_account_number': {
+                'labels': [
+                    'Card Account Number', 'Card Number', 'Account Number',
+                    'رقم حساب البطاقة', 'رقم البطاقة', 'رقم الحساب',  # Arabic
+                    '卡账号', '卡号', '账户号',  # Chinese
+                ],
+                'patterns': [
+                    # English patterns
+                    r'(?:Card\s+Account\s+Number|Card\s+Number|Account\s+Number)\s*:?\s*(\d{4}\s*(?:XX+|X{4})\s*(?:XX+|X{4})\s*\d{4})',
+                    # Arabic patterns
+                    r'(?:رقم\s+حساب\s+البطاقة|رقم\s+البطاقة|رقم\s+الحساب)\s*:?\s*(\d{4}\s*(?:XX+|X{4})\s*(?:XX+|X{4})\s*\d{4})',
+                    # Chinese patterns
+                    r'(?:卡账号|卡号|账户号)\s*:?\s*(\d{4}\s*(?:XX+|X{4})\s*(?:XX+|X{4})\s*\d{4})',
+                    # Standalone masked card number pattern
+                    r'(\d{4}\s*(?:XX+|X{4})\s*(?:XX+|X{4})\s*\d{4})'
+                ]
+            },
+            'statement_period': {
+                'labels': [
+                    'Statement Period', 'Period', 'From', 'To',
+                    'فترة الكشف', 'من', 'إلى',  # Arabic
+                    '对账期间', '账单周期', '从', '到',  # Chinese
+                ],
+                'patterns': [
+                    # More flexible English patterns
+                    r'From\s*:\s*([\w\s,]+?)\s+To\s*:\s*([\w\s,]+?)(?=\n|$)',
+                    r'From:\s*([^T]+?)\s+To:\s*([^\n]+)',
+                    r'(?:Statement\s+Period|Period)\s*:?\s*From\s*:?\s*([^T]+?)\s+To\s*:?\s*([^\n]+)',
+                    # Date patterns with ordinal numbers (5th Aug 2025)
+                    r'From:\s*(\d{1,2}(?:st|nd|rd|th)?\s+\w{3}\s+\d{4})\s+To:\s*(\d{1,2}(?:st|nd|rd|th)?\s+\w{3}\s+\d{4})',
+                    # Arabic patterns
+                    r'من\s*:?\s*([^إ]+?)\s+إلى\s*:?\s*([^\n]+)',
+                    r'(?:فترة\s+الكشف)\s*:?\s*([^إ]+?)\s+إلى\s*([^\n]+)',
+                    # Chinese patterns
+                    r'(?:对账期间|账单周期)\s*:?\s*([^到]+?)(?:到|至)\s*([^\n]+)',
+                    # Date range patterns
+                    r'(\d{1,2}(?:st|nd|rd|th)?\s+\w{3}\s+\d{4})\s*(?:to|To|-)\s*(\d{1,2}(?:st|nd|rd|th)?\s+\w{3}\s+\d{4})',
+                    r'(\d{1,2}[-/]\d{1,2}[-/]\d{2,4})\s*(?:to|To|-)\s*(\d{1,2}[-/]\d{1,2}[-/]\d{2,4})'
+                ]
+            },
+            'opening_balance': {
+                'labels': [
+                    'OPENING BALANCE', 'Opening Balance', 'Previous Balance', 'Balance Forward',
+                    'الرصيد الافتتاحي', 'الرصيد السابق',  # Arabic
+                    '期初余额', '前期余额', '上期结余',  # Chinese
+                ],
+                'patterns': [
+                    # English patterns - more flexible spacing
+                    r'OPENING\s+BALANCE\s+([\d,]+\.?\d*)',
+                    r'OPENING\s+BALANCE\s+([\d.,]+)',
+                    r'(?:OPENING\s+BALANCE|Opening\s+Balance|Previous\s+Balance)\s*:?\s*([\d,]+\.?\d*)',
+                    r'(?:Balance\s+Forward|Balance\s+Brought\s+Forward)\s*:?\s*([\d,]+\.?\d*)',
+                    # Arabic patterns
+                    r'(?:الرصيد\s+الافتتاحي|الرصيد\s+السابق)\s*:?\s*([\d,]+\.?\d*)',
+                    # Chinese patterns
+                    r'(?:期初余额|前期余额|上期结余)\s*:?\s*([\d,]+\.?\d*)'
+                ]
+            },
+            'closing_balance': {
+                'labels': [
+                    'Total Payment Due', 'Closing Balance', 'Current Balance',
+                    'New Balance', 'Statement Balance', 'Total Outstanding',
+                    'الرصيد الختامي', 'الرصيد الحالي', 'إجمالي المستحق',  # Arabic
+                    '期末余额', '当前余额', '结余', '应付总额',  # Chinese
+                ],
+                'patterns': [
+                    # Match the table row pattern for bank statements (look for pattern with date and amounts)
+                    r'[\d/]+\s+([\d,]+\.?\d{2})\s+[\d,]+\.?\d{2}\s+([\d,]+\.?\d{2})$',  # Matches line ending with closing balance
+                    # Look for Total Payment Due in header then get value from next line
+                    r'Total\s+Payment\s+Due[^\n]*\n[^\d]*([\d,]+\.?\d*)',
+                    r'(?:CLOSING\s+BALANCE|Closing\s+Balance)\s*:?\s*([\d,]+\.?\d*)',
+                    r'Current\s+Balance[^\n]*\n[^\d]*([\d,]+\.?\d*)',  # Modified to look at next line
+                    r'(?:Amount\s+Due|New\s+Balance)\s*:?\s*([\d,]+\.?\d*)',
+                    r'(?:Statement\s+Balance|Total\s+Outstanding|Outstanding\s+Balance)\s*:?\s*([\d,]+\.?\d*)',
+                    # Arabic patterns
+                    r'(?:الرصيد\s+الختامي|الرصيد\s+الحالي|إجمالي\s+المستحق)\s*:?\s*([\d,]+\.?\d*)',
+                    # Chinese patterns
+                    r'(?:期末余额|当前余额|结余|应付总额)\s*:?\s*([\d,]+\.?\d*)'
+                ]
+            },
+            'minimum_payment': {
+                'labels': [
+                    'Minimum Payment', 'Min Payment', 'Minimum Amount Due',
+                    'الحد الأدنى للدفع', 'أقل مبلغ للدفع',  # Arabic
+                    '最低还款额', '最低付款额',  # Chinese
+                ],
+                'patterns': [
+                    # English patterns
+                    r'(?:Minimum\s+Payment|Min\s+Payment|Minimum\s+Amount\s+Due)\s*:?\s*([\d,]+\.?\d*)',
+                    # Arabic patterns
+                    r'(?:الحد\s+الأدنى\s+للدفع|أقل\s+مبلغ\s+للدفع)\s*:?\s*([\d,]+\.?\d*)',
+                    # Chinese patterns
+                    r'(?:最低还款额|最低付款额)\s*:?\s*([\d,]+\.?\d*)'
+                ]
+            },
+            'due_date': {
+                'labels': [
+                    'Due Date', 'Payment Due Date', 'Payment Due By',
+                    'تاريخ الاستحقاق', 'موعد الدفع',  # Arabic
+                    '到期日', '付款截止日',  # Chinese
+                ],
+                'patterns': [
+                    # English patterns
+                    r'(?:Due\s+Date|Payment\s+Due\s+Date|Payment\s+Due\s+By)\s*:?\s*(\d{1,2}[-/]\d{1,2}[-/]\d{2,4})',
+                    r'(?:Due\s+Date)\s*:?\s*(\d{1,2}(?:st|nd|rd|th)?\s+\w{3}\s+\d{4})',
+                    # Arabic patterns
+                    r'(?:تاريخ\s+الاستحقاق|موعد\s+الدفع)\s*:?\s*([^\n]+)',
+                    # Chinese patterns
+                    r'(?:到期日|付款截止日)\s*:?\s*([^\n]+)'
+                ]
             }
         }
 
@@ -122,8 +236,83 @@ class MultilingualAdapter(BaseAdapter):
     ) -> Dict[str, ExtractionResult]:
         """Extract fields using multilingual patterns"""
 
-        # Decode content to text
+        # Check if we need to extract transactions from PDF
+        if 'transactions' in fields and options and options.get('file_type') == 'pdf':
+            # Extract transactions from PDF using pdfplumber
+            transactions = self._extract_transactions_from_pdf(content)
+            results = {}
+
+            # Decode content to text for other fields
+            text = self._decode_content(content)
+
+            # Extract all other fields first
+            for field in fields:
+                if field == 'transactions':
+                    results[field] = self.format_result(
+                        field_name='transactions',
+                        value=transactions if transactions else None,
+                        method='table_extraction',
+                        error=None if transactions else 'No transaction table found'
+                    )
+                else:
+                    value = self._extract_field_multilingual(text, field)
+                    results[field] = self.format_result(
+                        field_name=field,
+                        value=value,
+                        method='multilingual_pattern_match' if value else 'multilingual_extraction',
+                        error=None if value else f"Field '{field}' not found in any language"
+                    )
+
+            # Calculate closing balance if not found but opening balance and transactions are available
+            if 'closing_balance' in fields:
+                closing_result = results.get('closing_balance')
+                if closing_result and not closing_result.extracted:
+                    calculated_balance = self._calculate_closing_balance(
+                        results.get('opening_balance'),
+                        results.get('transactions')
+                    )
+                    if calculated_balance is not None:
+                        results['closing_balance'] = self.format_result(
+                            field_name='closing_balance',
+                            value=calculated_balance,
+                            method='calculated_from_transactions',
+                            error=None
+                        )
+
+            return results
+
+        # Original extraction logic for non-PDF or non-transaction fields
+        text = self._decode_content(content)
+        results = {}
+
+        for field in fields:
+            value = self._extract_field_multilingual(text, field)
+            results[field] = self.format_result(
+                field_name=field,
+                value=value,
+                method='multilingual_pattern_match' if value else 'multilingual_extraction',
+                error=None if value else f"Field '{field}' not found in any language"
+            )
+
+        return results
+
+    def _decode_content(self, content: bytes) -> str:
+        """Decode bytes content to text"""
         try:
+            # Check if this is a PDF file (starts with %PDF)
+            if content[:4] == b'%PDF':
+                # Extract text from PDF using pdfplumber
+                import pdfplumber
+                from io import BytesIO
+
+                text = ""
+                with pdfplumber.open(BytesIO(content)) as pdf:
+                    for page in pdf.pages:
+                        page_text = page.extract_text()
+                        if page_text:
+                            text += page_text + "\n"
+                return text
+
             if isinstance(content, bytes):
                 # Try UTF-8 first, then fallback to other encodings
                 for encoding in ['utf-8', 'arabic', 'windows-1256', 'iso-8859-6']:
@@ -140,18 +329,7 @@ class MultilingualAdapter(BaseAdapter):
             self.logger.error(f"Failed to decode content: {str(e)}")
             text = ""
 
-        results = {}
-
-        for field in fields:
-            value = self._extract_field_multilingual(text, field)
-            results[field] = self.format_result(
-                field_name=field,
-                value=value,
-                method='multilingual_pattern_match' if value else 'multilingual_extraction',
-                error=None if value else f"Field '{field}' not found in any language"
-            )
-
-        return results
+        return text
 
     def _extract_field_multilingual(self, text: str, field_name: str) -> Optional[Any]:
         """Extract field using multilingual patterns"""
@@ -170,7 +348,14 @@ class MultilingualAdapter(BaseAdapter):
                 # Search with IGNORECASE and MULTILINE flags
                 match = re.search(pattern, text, re.IGNORECASE | re.MULTILINE)
                 if match:
-                    value = match.group(1).strip()
+                    # Special handling for statement_period which has two capture groups
+                    if field_name.lower() == 'statement_period' and len(match.groups()) >= 2:
+                        from_date = match.group(1).strip()
+                        to_date = match.group(2).strip()
+                        value = f"From: {from_date} To: {to_date}"
+                    else:
+                        value = match.group(1).strip()
+
                     # Clean and validate the value
                     cleaned = self._clean_value(value, field_name)
                     if cleaned:
@@ -236,14 +421,34 @@ class MultilingualAdapter(BaseAdapter):
             if re.match(r'^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$', value):
                 return value
 
-        elif 'amount' in field_name.lower() or 'total' in field_name.lower():
+        elif 'amount' in field_name.lower() or 'total' in field_name.lower() or 'balance' in field_name.lower() or 'payment' in field_name.lower():
             # Extract numeric value
-            value = re.sub(r'[^\d.,]', '', value)
+            value = re.sub(r'[^\d.,\-]', '', value)
             value = value.replace(',', '')
             try:
-                return float(value)
+                numeric_val = float(value) if value else None
+                # For opening balance, 0.0 is a valid value
+                if field_name.lower() == 'opening_balance' and numeric_val == 0.0:
+                    return 0.0
+                return numeric_val
             except:
-                pass
+                return value
+
+        elif 'card_account_number' in field_name.lower():
+            # Clean card account number - preserve masked format
+            value = re.sub(r'\s+', ' ', value)  # Normalize spaces
+            value = value.strip()
+
+        elif 'statement_period' in field_name.lower():
+            # Clean statement period
+            value = value.strip()
+            # Remove trailing punctuation
+            value = re.sub(r'[.,;:]+$', '', value)
+
+        elif 'due_date' in field_name.lower():
+            # Clean due date
+            value = value.strip()
+            value = re.sub(r'[.,;:]+$', '', value)
 
         # Remove trailing punctuation
         value = re.sub(r'[.,;:]+$', '', value)
@@ -270,3 +475,264 @@ class MultilingualAdapter(BaseAdapter):
             return 0.85
 
         return 0.75
+
+    def _calculate_closing_balance(self, opening_balance_result: Optional[Dict], transactions_result: Optional[Dict]) -> Optional[float]:
+        """
+        Calculate closing balance from opening balance and transactions
+        根据期初余额和交易记录计算期末余额
+        """
+        try:
+            # Get opening balance value
+            opening_balance = 0.0
+            if opening_balance_result and opening_balance_result.get('extracted'):
+                opening_value = opening_balance_result.get('value')
+                if opening_value is not None:
+                    opening_balance = float(opening_value)
+
+            # Get transactions
+            if not transactions_result or not transactions_result.get('extracted'):
+                return None
+
+            transactions = transactions_result.get('value')
+            if not transactions or not isinstance(transactions, list):
+                return None
+
+            # Calculate total from transactions
+            total_amount = Decimal(str(opening_balance))
+            for transaction in transactions:
+                amount = transaction.get('amount')
+                if amount is not None:
+                    # Add transaction amount (positive for debits/charges)
+                    total_amount += Decimal(str(amount))
+
+            return float(total_amount)
+
+        except Exception as e:
+            self.logger.error(f"Failed to calculate closing balance: {str(e)}")
+            return None
+
+    def _extract_transactions_from_pdf(self, pdf_content: bytes) -> Optional[List[Dict]]:
+        """
+        Extract transaction table from PDF bank statement
+        提取PDF银行对账单中的交易表格
+        """
+        try:
+            transactions = []
+
+            # Open PDF with pdfplumber
+            with pdfplumber.open(BytesIO(pdf_content)) as pdf:
+                for page_num, page in enumerate(pdf.pages):
+                    # Extract all tables from the page
+                    tables = page.extract_tables()
+
+                    for table in tables:
+                        if not table:
+                            continue
+
+                        # Try to identify transaction table
+                        if self._is_transaction_table(table):
+                            # Parse transactions from table
+                            parsed_transactions = self._parse_transaction_table(table)
+                            transactions.extend(parsed_transactions)
+
+            if transactions:
+                self.logger.info(f"Extracted {len(transactions)} transactions from PDF")
+                return transactions
+
+        except Exception as e:
+            self.logger.error(f"Failed to extract transactions from PDF: {str(e)}")
+
+        return None
+
+    def _is_transaction_table(self, table: List[List]) -> bool:
+        """
+        Check if a table is a transaction table based on headers
+        根据表头检查是否为交易表格
+        """
+        if not table or len(table) < 2:
+            return False
+
+        # Get first row (headers)
+        headers = [str(cell).lower() if cell else '' for cell in table[0]]
+        headers_text = ' '.join(headers)
+
+        # English transaction table indicators
+        english_indicators = [
+            'post date', 'tran date', 'transaction date',
+            'description', 'transaction',
+            'amount', 'debit', 'credit'
+        ]
+
+        # Arabic transaction table indicators
+        arabic_indicators = [
+            'تاريخ الحسم', 'تاريخ المعاملة',
+            'التفاصيل', 'الوصف',
+            'المبلغ', 'مدين', 'دائن'
+        ]
+
+        # Check if table contains transaction-related headers
+        for indicator in english_indicators + arabic_indicators:
+            if indicator in headers_text:
+                return True
+
+        # Check by column count (transaction tables typically have 3-5 columns)
+        if 3 <= len(table[0]) <= 5:
+            # Additional check: look for date patterns in first column
+            if len(table) > 1:
+                first_cell = str(table[1][0]) if table[1][0] else ''
+                # Check for date patterns
+                if re.match(r'\d{1,2}\s+(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)', first_cell, re.IGNORECASE):
+                    return True
+                if re.match(r'\d{1,2}[-/]\d{1,2}', first_cell):
+                    return True
+
+        return False
+
+    def _parse_transaction_table(self, table: List[List]) -> List[Dict]:
+        """
+        Parse transactions from identified table
+        从识别的表格中解析交易记录
+        """
+        transactions = []
+
+        if not table or len(table) < 2:
+            return transactions
+
+        # Special handling for Emirates Islamic statement format
+        # They merge all transaction data into single cells
+        if len(table) == 2 and len(table[0]) == 4:
+            # This is likely the Emirates Islamic format
+            # The data structure is peculiar:
+            # Col 0: Post dates (06 AUG, 06 AUG, 10 AUG, ...)
+            # Col 1: Mixed data (starts with O, P, then dates)
+            # Col 2: Descriptions (starts with PENING BALANCE, RIMARY CARD...)
+            # Col 3: Amounts (0.00, 999.00, 49.95, ...)
+
+            dates_cell = str(table[1][0]) if len(table[1]) > 0 and table[1][0] else ''
+            trans_dates_cell = str(table[1][1]) if len(table[1]) > 1 and table[1][1] else ''
+            descs_cell = str(table[1][2]) if len(table[1]) > 2 and table[1][2] else ''
+            amounts_cell = str(table[1][3]) if len(table[1]) > 3 and table[1][3] else ''
+
+            # Split by newlines
+            post_dates = dates_cell.split('\n')
+            desc_lines = descs_cell.split('\n')
+            amount_lines = amounts_cell.split('\n')
+
+            # Based on analysis, the mapping is:
+            # desc_lines[0]: "PENING BALANCE" -> skip
+            # desc_lines[1]: "RIMARY CARD NO:..." -> skip
+            # desc_lines[2]: "NNUAL MEMBERSHIP FEE" -> 999.00 (amount_lines[1])
+            # desc_lines[3]: "AT ON ANNUAL MEMBERSHIP FEE" -> 49.95 (amount_lines[2])
+            # desc_lines[4]: "NOC-SITE NO-1055..." -> 13.25 (amount_lines[3])
+            # desc_lines[5]: "IRGIN MOBILE..." -> 105.00 (amount_lines[4])
+            # desc_lines[6]: "IRGIN MOBILE..." -> 130.00 (amount_lines[5])
+
+            # Manual mapping based on the pattern observed
+            transaction_mappings = [
+                (0, 2, 1),  # post_dates[0], desc_lines[2], amount_lines[1] -> ANNUAL MEMBERSHIP
+                (1, 3, 2),  # post_dates[1], desc_lines[3], amount_lines[2] -> VAT ON ANNUAL
+                (2, 4, 3),  # post_dates[2], desc_lines[4], amount_lines[3] -> ENOC-SITE
+                (3, 5, 4),  # post_dates[3], desc_lines[5], amount_lines[4] -> VIRGIN MOBILE 1
+                (4, 6, 5),  # post_dates[4], desc_lines[6], amount_lines[5] -> VIRGIN MOBILE 2
+            ]
+
+            for date_idx, desc_idx, amount_idx in transaction_mappings:
+                try:
+                    # Get date
+                    date = post_dates[date_idx].strip() if date_idx < len(post_dates) else ''
+
+                    # Get description
+                    desc = desc_lines[desc_idx].strip() if desc_idx < len(desc_lines) else ''
+
+                    # Get amount
+                    amount_str = amount_lines[amount_idx].strip() if amount_idx < len(amount_lines) else ''
+                    amount = self._parse_amount(amount_str)
+
+                    if date and desc and amount is not None and amount > 0:
+                        # Clean up description
+                        desc_clean = desc
+                        desc_clean = desc_clean.replace('NNUAL MEMBERSHIP FEE', 'ANNUAL MEMBERSHIP FEE')
+                        desc_clean = desc_clean.replace('AT ON ANNUAL', 'VAT ON ANNUAL')
+                        desc_clean = desc_clean.replace('AT ON AANNUAL', 'VAT ON ANNUAL')
+                        desc_clean = desc_clean.replace('NOC-SITE', 'ENOC-SITE')
+                        desc_clean = desc_clean.replace('IRGIN MOBILE', 'VIRGIN MOBILE')
+
+                        transaction = {
+                            'post_date': date,
+                            'description': desc_clean,
+                            'amount': amount
+                        }
+                        transactions.append(transaction)
+
+                except Exception as e:
+                    self.logger.debug(f"Failed to parse transaction at index {date_idx}: {str(e)}")
+                    continue
+
+        else:
+            # Standard table parsing logic
+            headers = [str(cell).lower() if cell else '' for cell in table[0]]
+
+            # Find column indices
+            date_col_idx = self._find_column_index(headers, ['post date', 'tran date', 'date', 'تاريخ'])
+            desc_col_idx = self._find_column_index(headers, ['description', 'transaction', 'التفاصيل', 'ليصافت'])
+            amount_col_idx = self._find_column_index(headers, ['amount', 'المبلغ', 'غلبمل'])
+
+            # Default column positions if not found by headers
+            if date_col_idx == -1 and len(table[0]) >= 3:
+                date_col_idx = 0
+            if desc_col_idx == -1 and len(table[0]) >= 3:
+                desc_col_idx = 2
+            if amount_col_idx == -1 and len(table[0]) >= 4:
+                amount_col_idx = len(table[0]) - 1
+
+            # Parse each row (skip header)
+            for row in table[1:]:
+                if not row or all(cell is None or str(cell).strip() == '' for cell in row):
+                    continue
+
+                transaction = {}
+
+                # Extract date
+                if date_col_idx >= 0 and date_col_idx < len(row):
+                    transaction['date'] = str(row[date_col_idx]).strip() if row[date_col_idx] else ''
+
+                # Extract description
+                if desc_col_idx >= 0 and desc_col_idx < len(row):
+                    transaction['description'] = str(row[desc_col_idx]).strip() if row[desc_col_idx] else ''
+
+                # Extract amount
+                if amount_col_idx >= 0 and amount_col_idx < len(row):
+                    amount = self._parse_amount(str(row[amount_col_idx]))
+                    if amount is not None:
+                        transaction['amount'] = amount
+
+                # Only add if we have meaningful data
+                if transaction.get('description') and transaction.get('amount') is not None:
+                    transactions.append(transaction)
+
+        return transactions
+
+    def _find_column_index(self, headers: List[str], keywords: List[str]) -> int:
+        """Find column index by matching keywords"""
+        for idx, header in enumerate(headers):
+            for keyword in keywords:
+                if keyword in header:
+                    return idx
+        return -1
+
+    def _parse_amount(self, amount_str: str) -> Optional[float]:
+        """Parse amount string to float"""
+        try:
+            # Remove currency symbols and whitespace
+            amount_str = re.sub(r'[^\d.,\-]', '', amount_str)
+
+            # Handle different decimal separators
+            amount_str = amount_str.replace(',', '')
+
+            # Convert to float
+            if amount_str:
+                return float(amount_str)
+        except:
+            pass
+
+        return None

@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>智能图片识别与产品推荐</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+        }
+
+        .header {
+            text-align: center;
+            color: white;
+            margin-bottom: 30px;
+        }
+
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.2);
+        }
+
+        .header p {
+            font-size: 1.2em;
+            opacity: 0.95;
+        }
+
+        .main-card {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            padding: 40px;
+        }
+
+        .language-selector {
+            text-align: right;
+            margin-bottom: 20px;
+        }
+
+        .language-selector select {
+            padding: 8px 15px;
+            border: 2px solid #667eea;
+            border-radius: 20px;
+            font-size: 14px;
+            cursor: pointer;
+            background: white;
+            color: #667eea;
+            font-weight: 600;
+        }
+
+        .upload-section {
+            border: 3px dashed #667eea;
+            border-radius: 15px;
+            padding: 60px 40px;
+            text-align: center;
+            transition: all 0.3s ease;
+            background: #f8f9ff;
+            position: relative;
+        }
+
+        .upload-section.dragover {
+            border-color: #764ba2;
+            background: #f0f4ff;
+            transform: scale(1.02);
+        }
+
+        .upload-icon {
+            font-size: 80px;
+            margin-bottom: 20px;
+        }
+
+        .upload-title {
+            font-size: 24px;
+            color: #333;
+            margin-bottom: 10px;
+        }
+
+        .upload-subtitle {
+            color: #666;
+            margin-bottom: 30px;
+        }
+
+        .file-input-wrapper {
+            position: relative;
+            display: inline-block;
+            cursor: pointer;
+            overflow: hidden;
+        }
+
+        .file-input-wrapper input[type=file] {
+            position: absolute;
+            left: -9999px;
+        }
+
+        .file-input-label {
+            display: inline-block;
+            padding: 15px 40px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 30px;
+            font-weight: 600;
+            font-size: 16px;
+            transition: transform 0.2s;
+            cursor: pointer;
+        }
+
+        .file-input-label:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.2);
+        }
+
+        .preview-section {
+            display: none;
+            margin-top: 30px;
+            padding: 20px;
+            background: #f8f9ff;
+            border-radius: 10px;
+        }
+
+        .preview-image {
+            max-width: 100%;
+            max-height: 400px;
+            border-radius: 10px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            margin: 0 auto;
+            display: block;
+        }
+
+        .analyze-btn {
+            margin-top: 20px;
+            width: 100%;
+            padding: 15px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            font-size: 18px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .analyze-btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.2);
+        }
+
+        .analyze-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .loading {
+            display: none;
+            text-align: center;
+            margin-top: 30px;
+        }
+
+        .spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #667eea;
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 20px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .results-section {
+            display: none;
+            margin-top: 30px;
+            padding: 30px;
+            background: linear-gradient(135deg, #f0f4ff 0%, #f8f9ff 100%);
+            border-radius: 15px;
+            border: 2px solid #667eea;
+        }
+
+        .result-header {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        .category-badge {
+            display: inline-block;
+            padding: 10px 25px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 25px;
+            font-weight: 600;
+            font-size: 18px;
+            margin-bottom: 20px;
+        }
+
+        .recommendation-box {
+            background: white;
+            padding: 25px;
+            border-radius: 15px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+
+        .recommendation-box h3 {
+            color: #667eea;
+            margin-bottom: 15px;
+            font-size: 20px;
+        }
+
+        .recommendation-text {
+            font-size: 18px;
+            line-height: 1.6;
+            color: #333;
+            margin-bottom: 20px;
+        }
+
+        .products-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .product-tag {
+            padding: 8px 15px;
+            background: #f0f4ff;
+            border: 1px solid #667eea;
+            border-radius: 20px;
+            color: #667eea;
+            font-size: 14px;
+            font-weight: 500;
+        }
+
+        .confidence-meter {
+            margin-top: 20px;
+            padding: 15px;
+            background: white;
+            border-radius: 10px;
+        }
+
+        .confidence-label {
+            font-size: 14px;
+            color: #666;
+            margin-bottom: 8px;
+        }
+
+        .confidence-bar {
+            height: 25px;
+            background: #e0e0e0;
+            border-radius: 15px;
+            overflow: hidden;
+        }
+
+        .confidence-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+            border-radius: 15px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: 600;
+            transition: width 0.5s ease;
+        }
+
+        .new-test-btn {
+            margin-top: 20px;
+            padding: 12px 30px;
+            background: white;
+            color: #667eea;
+            border: 2px solid #667eea;
+            border-radius: 30px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .new-test-btn:hover {
+            background: #667eea;
+            color: white;
+        }
+
+        .error-message {
+            display: none;
+            background: #ffe0e0;
+            color: #d00;
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 20px;
+        }
+
+        .examples {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+            margin-top: 30px;
+        }
+
+        .example-item {
+            text-align: center;
+            padding: 15px;
+            background: white;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .example-item:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.1);
+        }
+
+        .example-icon {
+            font-size: 40px;
+            margin-bottom: 10px;
+        }
+
+        .example-label {
+            font-size: 14px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🤖 智能图片识别与产品推荐</h1>
+            <p>上传图片，AI智能识别并推荐相关金融产品</p>
+        </div>
+
+        <div class="main-card">
+            <div class="language-selector">
+                <select id="languageSelect">
+                    <option value="zh">🇨🇳 中文</option>
+                    <option value="en">🇬🇧 English</option>
+                    <option value="ar">🇸🇦 العربية</option>
+                </select>
+            </div>
+
+            <div class="upload-section" id="uploadSection">
+                <div class="upload-icon">📸</div>
+                <h2 class="upload-title">上传图片进行智能分析</h2>
+                <p class="upload-subtitle">支持 JPG、PNG、GIF、WebP 格式</p>
+
+                <div class="file-input-wrapper">
+                    <input type="file" id="fileInput" accept=".jpg,.jpeg,.png,.gif,.webp">
+                    <label for="fileInput" class="file-input-label">选择图片</label>
+                </div>
+
+                <p style="margin: 20px 0; color: #999;">或将图片拖拽到此处</p>
+
+                <div class="examples">
+                    <div class="example-item">
+                        <div class="example-icon">🏠</div>
+                        <div class="example-label">房产</div>
+                    </div>
+                    <div class="example-item">
+                        <div class="example-icon">🚗</div>
+                        <div class="example-label">汽车</div>
+                    </div>
+                    <div class="example-item">
+                        <div class="example-icon">💳</div>
+                        <div class="example-label">信用卡</div>
+                    </div>
+                    <div class="example-item">
+                        <div class="example-icon">💎</div>
+                        <div class="example-label">珠宝</div>
+                    </div>
+                    <div class="example-item">
+                        <div class="example-icon">✈️</div>
+                        <div class="example-label">旅游</div>
+                    </div>
+                    <div class="example-item">
+                        <div class="example-icon">📱</div>
+                        <div class="example-label">电子产品</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="preview-section" id="previewSection">
+                <img id="previewImage" class="preview-image" alt="Preview">
+                <button class="analyze-btn" id="analyzeBtn" onclick="analyzeImage()">
+                    开始智能分析
+                </button>
+            </div>
+
+            <div class="loading" id="loading">
+                <div class="spinner"></div>
+                <p>AI正在分析图片，请稍候...</p>
+            </div>
+
+            <div class="error-message" id="errorMessage"></div>
+
+            <div class="results-section" id="resultsSection">
+                <div class="result-header">
+                    <h2>📊 分析结果</h2>
+                    <div class="category-badge" id="categoryBadge"></div>
+                </div>
+
+                <div class="recommendation-box">
+                    <h3>💡 智能推荐</h3>
+                    <div class="recommendation-text" id="recommendationText"></div>
+
+                    <h4 style="margin-top: 20px; color: #667eea;">相关产品：</h4>
+                    <div class="products-list" id="productsList"></div>
+                </div>
+
+                <div class="confidence-meter">
+                    <div class="confidence-label">识别置信度</div>
+                    <div class="confidence-bar">
+                        <div class="confidence-fill" id="confidenceFill"></div>
+                    </div>
+                </div>
+
+                <button class="new-test-btn" onclick="resetForm()">
+                    测试新图片
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE_URL = 'http://localhost:8000';
+        let selectedFile = null;
+
+        // Category translations
+        const categoryNames = {
+            'house': {'zh': '🏠 房产', 'en': '🏠 Real Estate', 'ar': '🏠 عقار'},
+            'luxury_car': {'zh': '🚗 豪车', 'en': '🚗 Luxury Car', 'ar': '🚗 سيارة فاخرة'},
+            'car': {'zh': '🚗 汽车', 'en': '🚗 Car', 'ar': '🚗 سيارة'},
+            'credit_card': {'zh': '💳 信用卡', 'en': '💳 Credit Card', 'ar': '💳 بطاقة ائتمان'},
+            'jewelry': {'zh': '💎 珠宝', 'en': '💎 Jewelry', 'ar': '💎 مجوهرات'},
+            'travel': {'zh': '✈️ 旅游', 'en': '✈️ Travel', 'ar': '✈️ سفر'},
+            'electronics': {'zh': '📱 电子产品', 'en': '📱 Electronics', 'ar': '📱 إلكترونيات'},
+            'vacation': {'zh': '🏖️ 度假', 'en': '🏖️ Vacation', 'ar': '🏖️ عطلة'},
+            'shopping': {'zh': '🛍️ 购物', 'en': '🛍️ Shopping', 'ar': '🛍️ تسوق'},
+            'bank_statement': {'zh': '📄 银行对账单', 'en': '📄 Bank Statement', 'ar': '📄 كشف حساب'},
+            'investment': {'zh': '📈 投资', 'en': '📈 Investment', 'ar': '📈 استثمار'},
+            'other': {'zh': '📦 其他', 'en': '📦 Other', 'ar': '📦 آخر'}
+        };
+
+        // Drag and drop
+        const uploadSection = document.getElementById('uploadSection');
+
+        uploadSection.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadSection.classList.add('dragover');
+        });
+
+        uploadSection.addEventListener('dragleave', (e) => {
+            e.preventDefault();
+            uploadSection.classList.remove('dragover');
+        });
+
+        uploadSection.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadSection.classList.remove('dragover');
+
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                handleFileSelect(files[0]);
+            }
+        });
+
+        // File selection
+        document.getElementById('fileInput').addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                handleFileSelect(e.target.files[0]);
+            }
+        });
+
+        function handleFileSelect(file) {
+            // Validate file type
+            const validTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp'];
+            if (!validTypes.includes(file.type)) {
+                showError('请选择有效的图片文件 (JPG, PNG, GIF, WebP)');
+                return;
+            }
+
+            selectedFile = file;
+
+            // Show preview
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                document.getElementById('previewImage').src = e.target.result;
+                document.getElementById('previewSection').style.display = 'block';
+            };
+            reader.readAsDataURL(file);
+
+            // Hide results and errors
+            document.getElementById('resultsSection').style.display = 'none';
+            document.getElementById('errorMessage').style.display = 'none';
+        }
+
+        async function analyzeImage() {
+            if (!selectedFile) {
+                showError('请先选择图片');
+                return;
+            }
+
+            const analyzeBtn = document.getElementById('analyzeBtn');
+            const loading = document.getElementById('loading');
+            const language = document.getElementById('languageSelect').value;
+
+            // Show loading
+            analyzeBtn.disabled = true;
+            loading.style.display = 'block';
+            document.getElementById('errorMessage').style.display = 'none';
+            document.getElementById('resultsSection').style.display = 'none';
+
+            try {
+                const formData = new FormData();
+                formData.append('file', selectedFile);
+                formData.append('language', language);
+
+                const response = await fetch(API_BASE_URL + '/analyze/image', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                if (response.ok && data.success) {
+                    showResults(data, language);
+                } else {
+                    showError(data.detail || '分析失败，请重试');
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                showError('连接服务器失败，请确保服务器正在运行');
+            } finally {
+                analyzeBtn.disabled = false;
+                loading.style.display = 'none';
+            }
+        }
+
+        function showResults(data, language) {
+            const resultsSection = document.getElementById('resultsSection');
+            const categoryBadge = document.getElementById('categoryBadge');
+            const recommendationText = document.getElementById('recommendationText');
+            const productsList = document.getElementById('productsList');
+            const confidenceFill = document.getElementById('confidenceFill');
+
+            // Show category
+            categoryBadge.textContent = categoryNames[data.category]?.[language] || data.category;
+
+            // Show recommendation
+            recommendationText.textContent = data.recommendation;
+
+            // Show related products
+            productsList.innerHTML = '';
+            if (data.related_products) {
+                data.related_products.forEach(product => {
+                    const tag = document.createElement('div');
+                    tag.className = 'product-tag';
+                    tag.textContent = product;
+                    productsList.appendChild(tag);
+                });
+            }
+
+            // Show confidence
+            const confidencePercent = Math.round(data.confidence * 100);
+            confidenceFill.style.width = confidencePercent + '%';
+            confidenceFill.textContent = confidencePercent + '%';
+
+            // Show results section
+            resultsSection.style.display = 'block';
+        }
+
+        function showError(message) {
+            const errorDiv = document.getElementById('errorMessage');
+            errorDiv.textContent = '❌ ' + message;
+            errorDiv.style.display = 'block';
+        }
+
+        function resetForm() {
+            selectedFile = null;
+            document.getElementById('fileInput').value = '';
+            document.getElementById('previewSection').style.display = 'none';
+            document.getElementById('resultsSection').style.display = 'none';
+            document.getElementById('errorMessage').style.display = 'none';
+        }
+
+        // Check server status on load
+        window.addEventListener('load', async () => {
+            try {
+                const response = await fetch(API_BASE_URL + '/');
+                if (!response.ok) {
+                    showError('服务器未响应，请启动服务器');
+                }
+            } catch (error) {
+                showError('无法连接到服务器，请运行: python -m uvicorn api.main:app --reload');
+            }
+        });
+    </script>
+</body>
+</html>

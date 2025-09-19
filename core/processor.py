@@ -333,17 +333,22 @@ class DocumentProcessor:
             return ['iban', 'swift_code', 'bank_name', 'account_holder']
 
         # Define document patterns and their associated fields
-        if 'iban' in text_lower or 'swift' in text_lower or 'bic' in text_lower:
+        # Check bank statement FIRST (before invoice) to avoid misclassification
+        if ('statement' in text_lower and ('balance' in text_lower or 'transaction' in text_lower)) or \
+           ('card account' in text_lower and 'opening balance' in text_lower) or \
+           'statement of card account' in text_lower or \
+           ('opening balance' in text_lower and 'post date' in text_lower):
+            # Bank statement / Credit card statement
+            self.logger.info("Detected bank statement")
+            return ['card_account_number', 'statement_period', 'opening_balance', 'closing_balance', 'transactions']
+
+        elif 'iban' in text_lower or 'swift' in text_lower or 'bic' in text_lower:
             # IBAN document - bank_address is optional
             return ['iban', 'swift_code', 'bank_name', 'account_holder']
 
-        elif 'invoice' in text_lower or 'bill' in text_lower:
-            # Invoice
+        elif 'invoice' in text_lower or ('bill' in text_lower and 'statement' not in text_lower):
+            # Invoice - but exclude if it's a statement
             return ['invoice_number', 'date', 'total_amount', 'vendor_name', 'customer_name', 'tax_amount']
-
-        elif 'statement' in text_lower and ('balance' in text_lower or 'transaction' in text_lower):
-            # Bank statement
-            return ['account_number', 'statement_period', 'opening_balance', 'closing_balance', 'transactions']
 
         elif 'receipt' in text_lower or 'payment' in text_lower:
             # Receipt
