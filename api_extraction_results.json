@@ -75,7 +75,7 @@
     "avg_confidence": 0.82
   },
   "metadata": {
-    "processing_time_ms": 2841.7,
+    "processing_time_ms": 1187.53,
     "methods_used": [
       "multilingual_extraction"
     ],

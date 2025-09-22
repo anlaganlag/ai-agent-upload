@@ -1,63 +1,81 @@
 {
   "success": true,
   "fields": {
-    "invoice_number": {
-      "value": null,
-      "extracted": false,
-      "confidence": 0.0,
-      "method": "multilingual_extraction",
-      "error": "Field 'invoice_number' not found in any language",
-      "warning": null
-    },
-    "date": {
-      "value": "Trxn. Date",
+    "card_account_number": {
+      "value": "4421 XXXX XXXX 8624",
       "extracted": true,
       "confidence": 0.85,
       "method": "multilingual_pattern_match",
       "error": null,
       "warning": null
     },
-    "total_amount": {
-      "value": "ﻢــﻏﺮﻟا )ــ(ﻋ ﺮﻬــﺸﻟا ﻦــﻋ ﺪــﻳﺰﺗ ةﺪــﻤﻟ دﺪــﺴﻤﻟا ﺮــﻴﻏ ﻎــ(ﺒﻤﻟا ﻲــﻟﺎﻤ-إ وأ ةﺮــﺧﺄﺘﻤﻟا ﺔــﻌﻓﺪﻟا ﺪﻳﺪــﺴﺗ ﺮــﺧﺄﺗ لﺎــﺣ",
+    "statement_period": {
+      "value": "From: 5th Aug 2025 ىلإ To: 10th Aug 2025",
       "extracted": true,
       "confidence": 0.85,
       "method": "multilingual_pattern_match",
       "error": null,
       "warning": null
     },
-    "vendor_name": {
+    "opening_balance": {
       "value": null,
       "extracted": false,
       "confidence": 0.0,
       "method": "multilingual_extraction",
-      "error": "Field 'vendor_name' not found in any language",
+      "error": "Field 'opening_balance' not found in any language",
       "warning": null
     },
-    "customer_name": {
-      "value": null,
-      "extracted": false,
-      "confidence": 0.0,
-      "method": "multilingual_extraction",
-      "error": "Field 'customer_name' not found in any language",
+    "closing_balance": {
+      "value": 1297.2,
+      "extracted": true,
+      "confidence": 0.85,
+      "method": "multilingual_pattern_match",
+      "error": null,
       "warning": null
     },
-    "tax_amount": {
-      "value": null,
-      "extracted": false,
-      "confidence": 0.0,
-      "method": "multilingual_extraction",
-      "error": "Field 'tax_amount' not found in any language",
+    "transactions": {
+      "value": [
+        {
+          "post_date": "06 AUG",
+          "description": "ANNUAL MEMBERSHIP FEE",
+          "amount": 999.0
+        },
+        {
+          "post_date": "06 AUG",
+          "description": "VAT ON ANNUAL MEMBERSHIP FEE",
+          "amount": 49.95
+        },
+        {
+          "post_date": "10 AUG",
+          "description": "ENOC-SITE NO-1055 DUBAI ARE",
+          "amount": 13.25
+        },
+        {
+          "post_date": "10 AUG",
+          "description": "VIRGIN MOBILE UAE (EIT DUBAI ARE",
+          "amount": 105.0
+        },
+        {
+          "post_date": "10 AUG",
+          "description": "VIRGIN MOBILE UAE (EIT DUBAI ARE",
+          "amount": 130.0
+        }
+      ],
+      "extracted": true,
+      "confidence": 0.75,
+      "method": "table_extraction",
+      "error": null,
       "warning": null
     }
   },
   "summary": {
-    "total_fields": 6,
-    "extracted_fields": 2,
-    "extraction_rate": 0.33,
-    "avg_confidence": 0.85
+    "total_fields": 5,
+    "extracted_fields": 4,
+    "extraction_rate": 0.8,
+    "avg_confidence": 0.82
   },
   "metadata": {
-    "processing_time_ms": 4.22,
+    "processing_time_ms": 1223.58,
     "methods_used": [
       "multilingual_extraction"
     ],
@@ -71,20 +89,8 @@
   },
   "errors": [
     {
-      "field": "invoice_number",
-      "error": "Field 'invoice_number' not found in any language"
-    },
-    {
-      "field": "vendor_name",
-      "error": "Field 'vendor_name' not found in any language"
-    },
-    {
-      "field": "customer_name",
-      "error": "Field 'customer_name' not found in any language"
-    },
-    {
-      "field": "tax_amount",
-      "error": "Field 'tax_amount' not found in any language"
+      "field": "opening_balance",
+      "error": "Field 'opening_balance' not found in any language"
     }
   ]
 }
