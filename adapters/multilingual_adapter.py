@@ -225,6 +225,74 @@ class MultilingualAdapter(BaseAdapter):
                     # Chinese patterns
                     r'(?:到期日|付款截止日)\s*:?\s*([^\n]+)'
                 ]
+            },
+            # HSBC-specific fields
+            'sortcode': {
+                'labels': [
+                    'Sortcode', 'Sort Code', 'Sort-Code',
+                    'Sort code', 'sort code'
+                ],
+                'patterns': [
+                    r'(?:Sortcode|Sort\s*Code)\s*:?\s*(\d{2}-\d{2}-\d{2})',
+                    r'(\d{2}-\d{2}-\d{2})'  # Standalone sortcode pattern
+                ]
+            },
+            'account_number': {
+                'labels': [
+                    'Account Number', 'Account No', 'Acct Number',
+                    'رقم الحساب',  # Arabic
+                    '账号',  # Chinese
+                ],
+                'patterns': [
+                    r'(?:Account\s+Number|Account\s+No)\s*:?\s*(\d{6,12})',
+                    r'(?:رقم\s+الحساب)\s*:?\s*(\d{6,12})',
+                    # For HSBC format: extract from "40-02-44 92432978"
+                    r'\d{2}-\d{2}-\d{2}\s+(\d{6,12})'
+                ]
+            },
+            'sheet_number': {
+                'labels': [
+                    'Sheet Number', 'Sheet No', 'Page Number',
+                    'رقم الصفحة',  # Arabic
+                    '页码',  # Chinese
+                ],
+                'patterns': [
+                    r'(?:Sheet\s+Number|Sheet\s+No)\s*:?\s*(\d+)',
+                    r'She+\s*e+\s*t\s+Numbe+\s*r\s+(\d+)'  # OCR-tolerant pattern
+                ]
+            },
+            'payments_in': {
+                'labels': [
+                    'Payments In', 'Total Credits', 'Credits',
+                    'الإيداعات',  # Arabic
+                    '存入总额',  # Chinese
+                ],
+                'patterns': [
+                    r'(?:Payments\s+In|Total\s+Credits)\s*[£$€]?\s*([\d,]+\.?\d*)',
+                    r'(?:الإيداعات)\s*[£$€]?\s*([\d,]+\.?\d*)'
+                ]
+            },
+            'payments_out': {
+                'labels': [
+                    'Payments Out', 'Total Debits', 'Debits',
+                    'المسحوبات',  # Arabic
+                    '支出总额',  # Chinese
+                ],
+                'patterns': [
+                    r'(?:Payments\s+Out|Total\s+Debits)\s*[£$€]?\s*([\d,]+\.?\d*)',
+                    r'(?:المسحوبات)\s*[£$€]?\s*([\d,]+\.?\d*)'
+                ]
+            },
+            'arranged_overdraft_limit': {
+                'labels': [
+                    'Arranged Overdraft Limit', 'Overdraft Limit',
+                    'حد السحب على المكشوف',  # Arabic
+                    '透支额度',  # Chinese
+                ],
+                'patterns': [
+                    r'(?:Arranged\s+Overdraft\s+Limit|Overdraft\s+Limit)\s*[£$€]?\s*([\d,]+\.?\d*)',
+                    r'(?:حد\s+السحب\s+على\s+المكشوف)\s*[£$€]?\s*([\d,]+\.?\d*)'
+                ]
             }
         }
 
@@ -518,22 +586,37 @@ class MultilingualAdapter(BaseAdapter):
         """
         try:
             transactions = []
+            full_text = ""
 
             # Open PDF with pdfplumber
             with pdfplumber.open(BytesIO(pdf_content)) as pdf:
-                for page_num, page in enumerate(pdf.pages):
-                    # Extract all tables from the page
-                    tables = page.extract_tables()
+                # First, check if this is HSBC format by looking at text
+                for page in pdf.pages:
+                    page_text = page.extract_text()
+                    if page_text:
+                        full_text += page_text + "\n"
 
-                    for table in tables:
-                        if not table:
-                            continue
+                # Check for HSBC indicators
+                is_hsbc = self._is_hsbc_statement(full_text)
 
-                        # Try to identify transaction table
-                        if self._is_transaction_table(table):
-                            # Parse transactions from table
-                            parsed_transactions = self._parse_transaction_table(table)
-                            transactions.extend(parsed_transactions)
+                if is_hsbc:
+                    self.logger.info("Detected HSBC statement format, using text-based parser")
+                    transactions = self._parse_hsbc_transactions(full_text)
+                else:
+                    # Use table-based extraction for other formats
+                    for page_num, page in enumerate(pdf.pages):
+                        # Extract all tables from the page
+                        tables = page.extract_tables()
+
+                        for table in tables:
+                            if not table:
+                                continue
+
+                            # Try to identify transaction table
+                            if self._is_transaction_table(table):
+                                # Parse transactions from table
+                                parsed_transactions = self._parse_transaction_table(table)
+                                transactions.extend(parsed_transactions)
 
             if transactions:
                 self.logger.info(f"Extracted {len(transactions)} transactions from PDF")
@@ -543,6 +626,35 @@ class MultilingualAdapter(BaseAdapter):
             self.logger.error(f"Failed to extract transactions from PDF: {str(e)}")
 
         return None
+
+    def _is_hsbc_statement(self, text: str) -> bool:
+        """
+        Check if the statement is HSBC format
+        检查是否为HSBC格式的对账单
+        """
+        # HSBC indicators
+        hsbc_indicators = [
+            'HSBC',
+            'Your HSBC Advance details',
+            'HSBC Bank Account',
+            'HSBC Premier',
+            'Payment type and details',
+            'Paid out',
+            'Paid in',
+            'Balance'
+        ]
+
+        text_upper = text.upper()
+
+        # Check for multiple indicators
+        indicator_count = sum(1 for indicator in hsbc_indicators if indicator.upper() in text_upper)
+
+        # Also check for HSBC-specific transaction types
+        transaction_types = ['VIS ', 'CR ', 'BP ', 'DR ', 'ATM ', 'DD ', 'SO ', 'TFR ', '))) ']
+        type_count = sum(1 for ttype in transaction_types if ttype in text)
+
+        # Consider it HSBC if we have multiple indicators or transaction types
+        return indicator_count >= 2 or type_count >= 3
 
     def _is_transaction_table(self, table: List[List]) -> bool:
         """
@@ -736,3 +848,193 @@ class MultilingualAdapter(BaseAdapter):
             pass
 
         return None
+
+    def _parse_hsbc_transactions(self, text: str) -> List[Dict]:
+        """
+        Parse HSBC bank statement transactions from text format
+        解析HSBC银行对账单的交易记录（文本格式）
+
+        HSBC format example:
+        18 Mar 25 BALANCE BROUGHT FORWARD                                    1,526.42
+        19 Mar 25 VIS DELIVEROO
+                  LONDON                           31.94                   1,494.48
+        20 Mar 25 CR  GHANA INT BANK                              9,167.27
+                  BP  Hill House
+                      RayanBourani               2,200.00
+        """
+        transactions = []
+
+        try:
+            # Split text into lines
+            lines = text.split('\n')
+
+            current_transaction = None
+
+            for line in lines:
+                line = line.strip()
+                if not line:
+                    continue
+
+                # Check if line starts with a date pattern (DD MMM YY)
+                date_match = re.match(r'^(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{2})\s+(.+)', line, re.IGNORECASE)
+
+                if date_match:
+                    # Save previous transaction if exists
+                    if current_transaction and self._is_valid_hsbc_transaction(current_transaction):
+                        transactions.append(current_transaction)
+
+                    # Start new transaction
+                    date = date_match.group(1).strip()
+                    rest = date_match.group(2).strip()
+
+                    # Parse transaction type and description
+                    # HSBC types: VIS, CR, BP, DR, ATM, DD, SO, TFR, )))
+                    type_match = re.match(r'^(VIS|CR|BP|DR|ATM|DD|SO|TFR|\)\)\))\s+(.+)', rest)
+
+                    if type_match:
+                        transaction_type = type_match.group(1).strip()
+                        rest_content = type_match.group(2).strip()
+                    else:
+                        # No type prefix (e.g., "BALANCE BROUGHT FORWARD")
+                        transaction_type = ''
+                        rest_content = rest
+
+                    # Extract amounts (paid out and/or paid in) and balance from the line
+                    # Format: "DESCRIPTION  AMOUNT1  AMOUNT2  BALANCE"
+                    # Use regex to find amounts at the end of line
+                    amounts_pattern = r'([\d,]+\.?\d{2})\s+([\d,]+\.?\d{2})\s*$|^(.+?)\s+([\d,]+\.?\d{2})\s*$'
+                    amounts_match = re.search(amounts_pattern, rest_content)
+
+                    if amounts_match:
+                        if amounts_match.group(1):  # Two amounts (paid_out/paid_in + balance)
+                            description = rest_content[:amounts_match.start()].strip()
+                            amount1 = self._parse_amount(amounts_match.group(1))
+                            amount2 = self._parse_amount(amounts_match.group(2))
+
+                            # Determine which is amount and which is balance
+                            # Usually: description amount balance
+                            current_transaction = {
+                                'date': date,
+                                'type': transaction_type,
+                                'description': description,
+                                'paid_out': None,
+                                'paid_in': None,
+                                'balance': amount2,
+                                'raw_line': line
+                            }
+
+                            # Determine if amount1 is paid_out or paid_in based on type
+                            if transaction_type in ['CR', 'TFR'] or 'CREDIT' in description.upper():
+                                current_transaction['paid_in'] = amount1
+                            else:
+                                current_transaction['paid_out'] = amount1
+
+                        else:  # Single amount at end
+                            description = amounts_match.group(3).strip() if amounts_match.group(3) else rest_content
+                            balance = self._parse_amount(amounts_match.group(4)) if amounts_match.group(4) else None
+
+                            current_transaction = {
+                                'date': date,
+                                'type': transaction_type,
+                                'description': description,
+                                'paid_out': None,
+                                'paid_in': None,
+                                'balance': balance,
+                                'raw_line': line
+                            }
+                    else:
+                        # No amounts on this line, description only
+                        current_transaction = {
+                            'date': date,
+                            'type': transaction_type,
+                            'description': rest_content,
+                            'paid_out': None,
+                            'paid_in': None,
+                            'balance': None,
+                            'raw_line': line
+                        }
+
+                elif current_transaction:
+                    # Continuation line (additional description or location)
+                    # Check if this line contains amounts
+                    amounts_pattern = r'^(.+?)\s+([\d,]+\.?\d{2})\s+([\d,]+\.?\d{2})\s*$|^(.+?)\s+([\d,]+\.?\d{2})\s*$'
+                    amounts_match = re.search(amounts_pattern, line)
+
+                    if amounts_match:
+                        if amounts_match.group(1):  # description + two amounts
+                            additional_desc = amounts_match.group(1).strip()
+                            amount1 = self._parse_amount(amounts_match.group(2))
+                            amount2 = self._parse_amount(amounts_match.group(3))
+
+                            # Add to description
+                            if current_transaction['description']:
+                                current_transaction['description'] += ' ' + additional_desc
+                            else:
+                                current_transaction['description'] = additional_desc
+
+                            # Update amounts
+                            if current_transaction['type'] in ['CR', 'TFR']:
+                                current_transaction['paid_in'] = amount1
+                            else:
+                                current_transaction['paid_out'] = amount1
+                            current_transaction['balance'] = amount2
+
+                        elif amounts_match.group(4):  # description + one amount
+                            additional_desc = amounts_match.group(4).strip()
+                            amount = self._parse_amount(amounts_match.group(5))
+
+                            if current_transaction['description']:
+                                current_transaction['description'] += ' ' + additional_desc
+                            else:
+                                current_transaction['description'] = additional_desc
+
+                            # Could be paid_out/paid_in or balance
+                            if not current_transaction['balance']:
+                                current_transaction['balance'] = amount
+                            elif not current_transaction['paid_out'] and not current_transaction['paid_in']:
+                                if current_transaction['type'] in ['CR', 'TFR']:
+                                    current_transaction['paid_in'] = amount
+                                else:
+                                    current_transaction['paid_out'] = amount
+                    else:
+                        # Just additional description text
+                        if current_transaction['description']:
+                            current_transaction['description'] += ' ' + line
+                        else:
+                            current_transaction['description'] = line
+
+            # Add last transaction
+            if current_transaction and self._is_valid_hsbc_transaction(current_transaction):
+                transactions.append(current_transaction)
+
+            self.logger.info(f"Parsed {len(transactions)} HSBC transactions from text")
+
+        except Exception as e:
+            self.logger.error(f"Failed to parse HSBC transactions: {str(e)}")
+
+        return transactions
+
+    def _is_valid_hsbc_transaction(self, transaction: Dict) -> bool:
+        """Check if HSBC transaction has valid data"""
+        # Skip header rows and balance forward entries
+        if not transaction.get('description'):
+            return False
+
+        desc_upper = transaction['description'].upper()
+
+        # Skip non-transaction entries
+        skip_keywords = [
+            'BALANCE BROUGHT FORWARD',
+            'BALANCE CARRIED FORWARD',
+            'YOUR HSBC',
+            'PAYMENT TYPE AND DETAILS',
+            'ACCOUNT NAME',
+            'SHEET NUMBER'
+        ]
+
+        for keyword in skip_keywords:
+            if keyword in desc_upper:
+                return False
+
+        # Valid transaction should have at least description
+        return True

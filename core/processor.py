@@ -9,6 +9,7 @@ import time
 
 from adapters.text_adapter import TextAdapter
 from adapters.vision_adapter import VisionAdapter
+from adapters.multilingual_adapter import MultilingualAdapter
 from adapters.base import ExtractionResult
 
 
@@ -28,6 +29,7 @@ class DocumentProcessor:
     def __init__(self):
         self.logger = logging.getLogger(__name__)
         self.text_adapter = TextAdapter()
+        self.multilingual_adapter = MultilingualAdapter()
         self.vision_adapter = VisionAdapter()
 
         # File type mappings
@@ -161,9 +163,16 @@ class DocumentProcessor:
                 detected_fields = self._detect_fields_from_text(text_content)
                 self.logger.info(f"Detected fields: {detected_fields}")
 
-                # Extract using text adapter with detected fields
-                text_results = await self.text_adapter.extract(content, detected_fields, options)
-                methods_used.append("text_extraction")
+                # Extract using appropriate adapter based on detected fields
+                if 'transactions' in detected_fields:
+                    # Use multilingual adapter for bank statements with transactions
+                    self.logger.info("Bank statement detected, using multilingual adapter")
+                    text_results = await self.multilingual_adapter.extract(content, detected_fields, options)
+                    methods_used.append("multilingual_extraction")
+                else:
+                    # Use text adapter for other documents
+                    text_results = await self.text_adapter.extract(content, detected_fields, options)
+                    methods_used.append("text_extraction")
 
                 # Check if we need vision for missing fields or better quality
                 missing_fields = self._get_missing_fields(text_results)
@@ -185,9 +194,15 @@ class DocumentProcessor:
 
         # For text-capable formats, try text extraction first
         if file_type in ['pdf', 'excel', 'csv']:
-            # Try text extraction
-            text_results = await self.text_adapter.extract(content, fields, options)
-            methods_used.append("text_extraction")
+            # Check if transactions field is requested - use multilingual adapter for bank statements
+            if 'transactions' in fields:
+                self.logger.info("Transactions field detected, using multilingual adapter")
+                text_results = await self.multilingual_adapter.extract(content, fields, options)
+                methods_used.append("multilingual_extraction")
+            else:
+                # Try text extraction
+                text_results = await self.text_adapter.extract(content, fields, options)
+                methods_used.append("text_extraction")
 
             # Check completeness
             missing_fields = self._get_missing_fields(text_results)
@@ -233,7 +248,10 @@ class DocumentProcessor:
         total_confidence = 0.0
         errors = []
 
-        for field in fields:
+        # Use actual results keys instead of original fields list (to handle 'auto' mode)
+        actual_fields = list(results.keys()) if results else fields
+
+        for field in actual_fields:
             if field in results:
                 result = results[field]
                 fields_dict[field] = {
@@ -269,14 +287,14 @@ class DocumentProcessor:
                 })
 
         # Calculate summary statistics
-        extraction_rate = extracted_count / len(fields) if fields else 0.0
+        extraction_rate = extracted_count / len(actual_fields) if actual_fields else 0.0
         avg_confidence = total_confidence / extracted_count if extracted_count > 0 else 0.0
 
         return ProcessingResult(
             success=extraction_rate > 0.3,  # Consider success if at least 30% of fields are extracted
             fields=fields_dict,
             summary={
-                'total_fields': len(fields),
+                'total_fields': len(actual_fields),
                 'extracted_fields': extracted_count,
                 'extraction_rate': round(extraction_rate, 2),
                 'avg_confidence': round(avg_confidence, 2)
