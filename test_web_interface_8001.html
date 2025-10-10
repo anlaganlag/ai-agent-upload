@@ -951,7 +951,6 @@
                 'text_found': '识别的文字',
                 'objects_detected': '检测到的对象',
                 'card_account_number': '卡账号',
-                'transactions': '交易明细',
                 'total_debits': '总借方',
                 'total_credits': '总贷方',
                 'number_of_transactions': '交易笔数',
@@ -959,7 +958,13 @@
                 'debit': '借方',
                 'credit': '贷方',
                 'type': '交易类型',
-                'balance': '余额'
+                'balance': '余额',
+                // HSBC specific fields
+                'payments_in': 'Payments In (收入)',
+                'payments_out': 'Payments Out (支出)',
+                'arranged_overdraft_limit': 'Arranged Overdraft Limit (透支额度)',
+                'sort_code': 'Sort Code (分类代码)',
+                'credit_card_number': 'Credit Card Number (信用卡号)'
             };
 
             return nameMap[fieldName] || fieldName.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
