@@ -773,22 +773,31 @@
                     let totalPaidIn = 0;
 
                     transactions.forEach((trans, idx) => {
-                        // Support both 'amount' field (old format) and 'paid_out'/'paid_in' (HSBC format)
+                        // Support multiple formats:
+                        // 1. Standard format: 'debit'/'credit' (NEW)
+                        // 2. HSBC format: 'paid_out'/'paid_in'
+                        // 3. Old format: 'amount'
+                        const debit = parseFloat(trans.debit) || 0;
+                        const credit = parseFloat(trans.credit) || 0;
                         const paidOut = parseFloat(trans.paid_out) || 0;
                         const paidIn = parseFloat(trans.paid_in) || 0;
                         const amount = parseFloat(trans.amount) || 0;
 
-                        totalPaidOut += paidOut;
-                        totalPaidIn += paidIn;
+                        // Use debit/credit if available, otherwise use paid_out/paid_in
+                        const totalDebit = debit || paidOut;
+                        const totalCredit = credit || paidIn;
+
+                        totalPaidOut += totalDebit;
+                        totalPaidIn += totalCredit;
 
                         const bgColor = idx % 2 === 0 ? '#ffffff' : '#f8f9fa';
 
-                        // Display amount (show paid_out/paid_in if available, otherwise show amount)
+                        // Display amount (priority: debit/credit > paid_out/paid_in > amount)
                         let amountDisplay = '';
-                        if (paidOut > 0) {
-                            amountDisplay = `<span style="color: #d32f2f;">-£${paidOut.toFixed(2)}</span>`;
-                        } else if (paidIn > 0) {
-                            amountDisplay = `<span style="color: #388e3c;">+£${paidIn.toFixed(2)}</span>`;
+                        if (totalDebit > 0) {
+                            amountDisplay = `<span style="color: #d32f2f;">-£${totalDebit.toFixed(2)}</span>`;
+                        } else if (totalCredit > 0) {
+                            amountDisplay = `<span style="color: #388e3c;">+£${totalCredit.toFixed(2)}</span>`;
                         } else if (amount !== 0) {
                             amountDisplay = `${amount.toFixed(2)}`;
                         } else {
@@ -942,7 +951,15 @@
                 'text_found': '识别的文字',
                 'objects_detected': '检测到的对象',
                 'card_account_number': '卡账号',
-                'transactions': '交易明细'
+                'transactions': '交易明细',
+                'total_debits': '总借方',
+                'total_credits': '总贷方',
+                'number_of_transactions': '交易笔数',
+                'currency': '币种',
+                'debit': '借方',
+                'credit': '贷方',
+                'type': '交易类型',
+                'balance': '余额'
             };
 
             return nameMap[fieldName] || fieldName.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());

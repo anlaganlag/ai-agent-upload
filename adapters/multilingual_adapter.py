@@ -31,6 +31,9 @@ class MultilingualAdapter(BaseAdapter):
                     'Nome do banco',  # Portuguese
                 ],
                 'patterns': [
+                    # Match bank name at document start (e.g., EMIRATES NATIONAL BANK)
+                    r'^([A-Z][A-Z\s&]+BANK)\s*$',
+                    r'([A-Z][A-Z\s&]+BANK)',  # Match anywhere
                     r'(?:Bank\s+Name|bank\s+name)\s*:?\s*([^\n,;]+)',
                     r'(?:اسم\s+البنك|البنك)\s*:?\s*([^\n,;]+)',
                     r'(?:Nom\s+de\s+la\s+banque)\s*:?\s*([^\n,;]+)',
@@ -292,6 +295,50 @@ class MultilingualAdapter(BaseAdapter):
                 'patterns': [
                     r'(?:Arranged\s+Overdraft\s+Limit|Overdraft\s+Limit)\s*[£$€]?\s*([\d,]+\.?\d*)',
                     r'(?:حد\s+السحب\s+على\s+المكشوف)\s*[£$€]?\s*([\d,]+\.?\d*)'
+                ]
+            },
+            'total_debits': {
+                'labels': [
+                    'Total Debits', 'Total Debit', 'Payments Out',
+                    'إجمالي المدين',  # Arabic
+                ],
+                'patterns': [
+                    r'(?:Total\s+Debits?)\s*:?\s*([\d,]+\.?\d*)\s*(?:AED|USD|EUR)?',
+                    r'(?:إجمالي\s+المدين)\s*:?\s*([\d,]+\.?\d*)'
+                ]
+            },
+            'total_credits': {
+                'labels': [
+                    'Total Credits', 'Total Credit', 'Payments In',
+                    'إجمالي الدائن',  # Arabic
+                ],
+                'patterns': [
+                    r'(?:Total\s+Credits?)\s*:?\s*([\d,]+\.?\d*)\s*(?:AED|USD|EUR)?',
+                    r'(?:إجمالي\s+الدائن)\s*:?\s*([\d,]+\.?\d*)'
+                ]
+            },
+            'number_of_transactions': {
+                'labels': [
+                    'Number of Transactions', 'Transaction Count',
+                    'عدد المعاملات',  # Arabic
+                ],
+                'patterns': [
+                    r'(?:Number\s+of\s+Transactions?)\s*:?\s*(\d+)',
+                    r'(?:عدد\s+المعاملات)\s*:?\s*(\d+)'
+                ]
+            },
+            'currency': {
+                'labels': [
+                    'Currency', 'Curr', 'Ccy',
+                    'العملة',  # Arabic
+                ],
+                'patterns': [
+                    # Strict currency code patterns (ISO 4217: 3-letter codes)
+                    r'(?:Currency|Curr|Ccy)\s*:?\s*([A-Z]{3})',
+                    # Arabic patterns
+                    r'(?:العملة)\s*:?\s*([A-Z]{3})',
+                    # Common GCC and major currency codes
+                    r'(AED|USD|EUR|GBP|SAR|QAR|KWD|OMR|BHD)'
                 ]
             }
         }
@@ -787,6 +834,10 @@ class MultilingualAdapter(BaseAdapter):
             # Find column indices
             date_col_idx = self._find_column_index(headers, ['post date', 'tran date', 'date', 'تاريخ'])
             desc_col_idx = self._find_column_index(headers, ['description', 'transaction', 'التفاصيل', 'ليصافت'])
+            type_col_idx = self._find_column_index(headers, ['type', 'transaction type', 'نوع المعاملة'])
+            debit_col_idx = self._find_column_index(headers, ['debit', 'paid out', 'withdrawal', 'مدين'])
+            credit_col_idx = self._find_column_index(headers, ['credit', 'paid in', 'deposit', 'دائن'])
+            balance_col_idx = self._find_column_index(headers, ['balance', 'الرصيد'])
             amount_col_idx = self._find_column_index(headers, ['amount', 'المبلغ', 'غلبمل'])
 
             # Default column positions if not found by headers
@@ -812,14 +863,39 @@ class MultilingualAdapter(BaseAdapter):
                 if desc_col_idx >= 0 and desc_col_idx < len(row):
                     transaction['description'] = str(row[desc_col_idx]).strip() if row[desc_col_idx] else ''
 
-                # Extract amount
+                # Extract type
+                if type_col_idx >= 0 and type_col_idx < len(row):
+                    transaction['type'] = str(row[type_col_idx]).strip() if row[type_col_idx] else ''
+
+                # Extract debit and credit (if columns exist)
+                if debit_col_idx >= 0 and debit_col_idx < len(row):
+                    debit = self._parse_amount(str(row[debit_col_idx]))
+                    if debit is not None:
+                        transaction['debit'] = debit
+
+                if credit_col_idx >= 0 and credit_col_idx < len(row):
+                    credit = self._parse_amount(str(row[credit_col_idx]))
+                    if credit is not None:
+                        transaction['credit'] = credit
+
+                # Extract balance
+                if balance_col_idx >= 0 and balance_col_idx < len(row):
+                    balance = self._parse_amount(str(row[balance_col_idx]))
+                    if balance is not None:
+                        transaction['balance'] = balance
+
+                # Extract amount (fallback for statements without separate debit/credit)
                 if amount_col_idx >= 0 and amount_col_idx < len(row):
                     amount = self._parse_amount(str(row[amount_col_idx]))
                     if amount is not None:
                         transaction['amount'] = amount
 
                 # Only add if we have meaningful data
-                if transaction.get('description') and transaction.get('amount') is not None:
+                # Check for either amount OR (debit/credit)
+                has_amount = transaction.get('amount') is not None
+                has_debit_credit = transaction.get('debit') is not None or transaction.get('credit') is not None
+
+                if transaction.get('description') and (has_amount or has_debit_credit):
                     transactions.append(transaction)
 
         return transactions
