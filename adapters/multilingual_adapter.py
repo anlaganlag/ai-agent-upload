@@ -242,15 +242,19 @@ class MultilingualAdapter(BaseAdapter):
             },
             'account_number': {
                 'labels': [
-                    'Account Number', 'Account No', 'Acct Number',
+                    'Account Number', 'Account No', 'Acct Number', 'Account',
                     'رقم الحساب',  # Arabic
                     '账号',  # Chinese
                 ],
                 'patterns': [
-                    r'(?:Account\s+Number|Account\s+No)\s*:?\s*(\d{6,12})',
-                    r'(?:رقم\s+الحساب)\s*:?\s*(\d{6,12})',
-                    # For HSBC format: extract from "40-02-44 92432978"
-                    r'\d{2}-\d{2}-\d{2}\s+(\d{6,12})'
+                    # Specific patterns first
+                    r'(?:Account\s+Number|Account\s+No|Acct\s+Number)\s*:?\s*(\d{6,})',
+                    # Generic "Account:" pattern (for SIMPLE BANK format)
+                    r'(?:^Account)\s*:\s*(\d{6,})',
+                    # Arabic patterns
+                    r'(?:رقم\s+الحساب)\s*:?\s*(\d{6,})',
+                    # HSBC format: extract from "40-02-44 92432978"
+                    r'\d{2}-\d{2}-\d{2}\s+(\d{6,})'
                 ]
             },
             'sheet_number': {
