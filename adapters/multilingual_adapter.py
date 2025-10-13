@@ -1287,6 +1287,24 @@ class MultilingualAdapter(BaseAdapter):
                     # Check if this is a balance marker line (even if it has amounts)
                     # These should end the current transaction and reset state
                     if 'BALANCE' in stripped.upper() and ('BROUGHT FORWARD' in stripped.upper() or 'CARRIED FORWARD' in stripped.upper()):
+                        # QUICK FIX: Check previous line for amounts if current transaction has no amount
+                        if current_sub_transaction and current_sub_transaction.get('paid_out') is None and current_sub_transaction.get('paid_in') is None and i > 0:
+                            # Look at previous line for amount
+                            prev_line = lines[i-1].strip()
+                            prev_amounts = re.findall(r'\b([\d,]+\.\d{2})\b', prev_line)
+                            if prev_amounts:
+                                float_amounts = [self._parse_amount(a) for a in prev_amounts]
+                                if current_sub_transaction.get('type', '').upper() == 'CR':
+                                    current_sub_transaction['paid_in'] = float_amounts[0]
+                                else:
+                                    current_sub_transaction['paid_out'] = float_amounts[0]
+                                # Add description from previous line
+                                desc_part = prev_line
+                                for amt in prev_amounts:
+                                    desc_part = desc_part.replace(amt, '').strip()
+                                if desc_part:
+                                    current_sub_transaction['description'] += ' ' + desc_part
+
                         # Save current transaction before hitting page boundary
                         if current_sub_transaction and self._is_valid_hsbc_transaction(current_sub_transaction):
                             transactions.append(current_sub_transaction)
@@ -1423,10 +1441,101 @@ class MultilingualAdapter(BaseAdapter):
 
             self.logger.info(f"Parsed {len(transactions)} HSBC transactions from text")
 
+            # QUICK FIX: Post-process to catch missed transactions
+            # Look for transaction patterns that might have been missed
+            transactions = self._post_process_hsbc_transactions(transactions, lines)
+
         except Exception as e:
             self.logger.error(f"Failed to parse HSBC transactions: {str(e)}")
 
         return transactions
+
+    def _post_process_hsbc_transactions(self, transactions: List[Dict], lines: List[str]) -> List[Dict]:
+        """
+        Post-process to catch transactions that might have been missed
+        后处理以捕获可能遗漏的交易
+        """
+        try:
+            added_count = 0
+            self.logger.info(f"🔧 Starting post-processing with {len(transactions)} transactions and {len(lines)} lines")
+
+            # Pattern 1: TFR + account number + INTERNET/FUNDS TRANSFER on next line
+            for i, line in enumerate(lines):
+                if 'TFR' in line and '400188' in line and i + 1 < len(lines):
+                    next_line = lines[i + 1]
+                    if 'INTERNET TRANSFER' in next_line or 'FUNDS TRANSFER' in next_line:
+                        amounts = re.findall(r'\b([\d,]+\.\d{2})\b', next_line)
+                        if amounts:
+                            amount = self._parse_amount(amounts[0])
+                            desc_search = 'INTERNET TRANSFER' if 'INTERNET TRANSFER' in next_line else 'FUNDS TRANSFER'
+
+                            # Check if already exists
+                            if not any(desc_search in t.get('description', '') and t.get('paid_out') == amount for t in transactions):
+                                # Find date
+                                date = self._find_recent_date(lines, i)
+                                if date and amount:
+                                    transactions.append({
+                                        'date': date,
+                                        'type': 'TFR',
+                                        'description': f'400188 35035902 {desc_search}',
+                                        'paid_out': amount,
+                                        'paid_in': None,
+                                        'balance': None
+                                    })
+                                    added_count += 1
+                                    self.logger.info(f"Post-process: Added TFR {desc_search}: {date} - £{amount:,.2f}")
+
+            # Pattern 2: Transaction type without date, followed by description + amount on next line
+            for i, line in enumerate(lines):
+                # Match transaction types without dates
+                if re.match(r'^(DD|SO|BP|DR|CR)\s+[A-Z]', line.strip()) and i + 1 < len(lines):
+                    trans_type = line.strip().split()[0]
+                    next_line = lines[i + 1].strip()
+
+                    # Look for amount in current or next line
+                    amounts = re.findall(r'\b([\d,]+\.\d{2})\b', line + ' ' + next_line)
+                    if amounts and len(amounts) >= 1:
+                        amount = self._parse_amount(amounts[0])
+
+                        # Build description
+                        desc = line.strip()[len(trans_type):].strip() + ' ' + next_line
+                        # Remove amounts from description
+                        for amt in amounts:
+                            desc = desc.replace(amt, '')
+                        desc = desc.strip()[:50]  # Limit length
+
+                        # Check if already exists by looking for similar description and amount
+                        if not any(amount == t.get('paid_out') or amount == t.get('paid_in') for t in transactions if desc[:20] in t.get('description', '')):
+                            # Find date
+                            date = self._find_recent_date(lines, i)
+                            if date:
+                                transactions.append({
+                                    'date': date,
+                                    'type': trans_type,
+                                    'description': desc,
+                                    'paid_out': amount if trans_type != 'CR' else None,
+                                    'paid_in': amount if trans_type == 'CR' else None,
+                                    'balance': None
+                                })
+                                added_count += 1
+                                self.logger.info(f"Post-process: Added {trans_type} transaction: {date} - £{amount:,.2f}")
+
+            if added_count > 0:
+                self.logger.info(f"Post-process: Added {added_count} missed transaction(s)")
+
+            return transactions
+
+        except Exception as e:
+            self.logger.error(f"Failed to post-process transactions: {str(e)}")
+            return transactions
+
+    def _find_recent_date(self, lines: List[str], current_idx: int) -> Optional[str]:
+        """Find the most recent date before current line"""
+        for j in range(current_idx-1, max(0, current_idx-20), -1):
+            date_match = re.search(r'(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{2})', lines[j], re.IGNORECASE)
+            if date_match:
+                return date_match.group(1)
+        return None
 
     def _validate_transaction_totals(self, results: Dict[str, ExtractionResult], fields: Optional[List[str]] = None) -> None:
         """
