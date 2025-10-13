@@ -1,112 +1,93 @@
 # Document Extractor Service
 
-A lightweight, production-ready microservice for extracting structured data from various document formats including PDF, Excel, CSV, and images.
+A lightweight, production-ready microservice for extracting structured data from documents (PDF, Excel, CSV, images).
 
-## Features
+## ✨ Features
 
-- 📄 **Multi-format Support**: PDF, Excel (XLSX/XLS), CSV, Images (JPG/PNG/GIF)
-- 🤖 **Dual Processing Modes**:
-  - Text extraction using pdfplumber and pandas
-  - Vision-based extraction using GPT-4 Vision API
-- ⚡ **Automatic Fallback**: Intelligently switches between text and vision methods
-- 📊 **Field-level Results**: Detailed extraction results with confidence scores
-- 🔄 **RESTful API**: Simple HTTP endpoints with FastAPI
-- 🐳 **Docker Ready**: Containerized deployment with Docker Compose
+- 📄 **Multi-format Support**: PDF, Excel, CSV, Images
+- 🤖 **Dual Processing**: Fast text extraction + AI vision fallback
+- 🌍 **Multilingual**: Arabic, English, Chinese, French support
+- 🏦 **Bank Statement Extraction**: Specialized IBAN, SWIFT, transaction extraction
+- ⚡ **Auto-detection**: Intelligent document type recognition
+- 🔄 **RESTful API**: Simple FastAPI endpoints
+- 🐳 **Docker Ready**: Production deployment support
 
-## Quick Start
+## 🚀 Quick Start
 
 ### Prerequisites
-
 - Python 3.9+
 - OpenAI API key (for Vision processing)
 
 ### Installation
 
-1. Clone the repository and navigate to the project:
 ```bash
+# Clone and navigate to directory
 cd document_extractor
-```
 
-2. Install dependencies:
-```bash
+# Install dependencies
 pip install -r requirements.txt
-```
 
-3. Copy `.env.example` to `.env` and configure:
-```bash
+# Configure environment
 cp .env.example .env
-# Edit .env with your OpenAI API key
+# Edit .env with your OPENAI_API_KEY
 ```
 
-### Running the Service
-
-#### Local Development
+### Running
 
 ```bash
-# Using uvicorn directly
+# Development
 uvicorn api.main:app --reload
 
-# Or using the module
+# Production
 python -m api.main
+
+# Docker
+docker-compose up --build
 ```
 
-The service will be available at `http://localhost:8000`
+Service runs at `http://localhost:8000` (API docs at `/docs`)
 
-#### Using Docker
+## 📖 API Usage
+
+### 1. Automatic Extraction (Recommended)
+
+Automatically detects document type and extracts relevant fields:
 
 ```bash
-# Build and run with docker-compose
-docker-compose up --build
-
-# Or build manually
-docker build -t document-extractor .
-docker run -p 8000:8000 --env-file .env document-extractor
+curl -X POST "http://localhost:8000/extract/auto" \
+  -F "file=@document.pdf"
 ```
 
-## API Usage
+### 2. Specific Field Extraction
 
-### Extract Data from Document
-
-**Endpoint**: `POST /extract`
-
-**Parameters**:
-- `file`: Document file (multipart/form-data)
-- `fields`: Comma-separated list of fields to extract
-- `processing_level`: `auto`, `text`, or `vision` (default: `auto`)
-- `document_hint`: Optional hint about document type (e.g., "invoice")
-
-**Example using cURL**:
+Extract specific fields from any document:
 
 ```bash
 curl -X POST "http://localhost:8000/extract" \
   -F "file=@invoice.pdf" \
   -F "fields=invoice_number,total_amount,date" \
-  -F "processing_level=auto" \
-  -F "document_hint=invoice"
+  -F "processing_level=auto"
 ```
 
-**Example using Python**:
+### 3. Python Example
 
 ```python
 import requests
 
-url = "http://localhost:8000/extract"
-files = {'file': open('invoice.pdf', 'rb')}
-data = {
-    'fields': 'invoice_number,total_amount,date',
-    'processing_level': 'auto',
-    'document_hint': 'invoice'
-}
+# Auto-extraction
+with open('bank_statement.pdf', 'rb') as f:
+    response = requests.post(
+        'http://localhost:8000/extract/auto',
+        files={'file': f}
+    )
 
-response = requests.post(url, files=files, data=data)
 result = response.json()
-
-print(f"Success: {result['success']}")
+print(f"Extracted {result['summary']['extracted_fields']} fields")
 for field, data in result['fields'].items():
-    print(f"{field}: {data['value']} (confidence: {data['confidence']})")
+    print(f"{field}: {data['value']}")
 ```
 
-### Response Format
+## 📊 Response Format
 
 ```json
 {
@@ -116,17 +97,7 @@ for field, data in result['fields'].items():
       "value": "INV-2024-001",
       "extracted": true,
       "confidence": 0.92,
-      "method": "text_extraction",
-      "error": null,
-      "warning": null
-    },
-    "total_amount": {
-      "value": 1234.56,
-      "extracted": true,
-      "confidence": 0.85,
-      "method": "pattern_match",
-      "error": null,
-      "warning": null
+      "method": "text_extraction"
     }
   },
   "summary": {
@@ -136,119 +107,180 @@ for field, data in result['fields'].items():
     "avg_confidence": 0.88
   },
   "metadata": {
-    "processing_time_ms": 1234.5,
+    "processing_time_ms": 234.5,
     "methods_used": ["text_extraction"],
-    "file_info": {
-      "filename": "invoice.pdf",
-      "file_type": "pdf",
-      "size_bytes": 245678
-    },
-    "fallback_triggered": false
+    "file_info": {...}
   }
 }
 ```
 
-## Processing Levels
+## 🎯 Supported Document Types
 
-- **`auto`** (default): Tries text extraction first, falls back to Vision API if needed
-- **`text`**: Uses only text-based extraction (fast, low cost)
-- **`vision`**: Uses only GPT-4 Vision API (handles images and complex layouts)
+### Auto-Detected Types
+- **Bank Statements**: Account numbers, balances, transactions
+- **IBAN Documents**: IBAN, SWIFT codes, bank details
+- **Invoices**: Invoice number, amounts, dates, vendor info
+- **Receipts**: Receipt number, payment method, totals
 
-## Supported Fields
+### Common Fields
+- Financial: `invoice_number`, `total_amount`, `tax_amount`, `iban`, `swift_code`
+- Banking: `account_number`, `opening_balance`, `closing_balance`, `transactions`
+- Personal: `email`, `phone`, `address`, `customer_name`
+- Dates: `date`, `due_date`, `statement_period`
 
-Common fields that work well:
-- `invoice_number`, `bill_number`
-- `total_amount`, `subtotal`, `tax_amount`
-- `date`, `due_date`, `invoice_date`
-- `email`, `phone`
-- `customer_name`, `vendor_name`
-- `address`
-- Custom fields based on your documents
+## ⚙️ Configuration
 
-## Testing
-
-Run the example test script:
+Environment variables (`.env` file):
 
 ```bash
-cd examples
-python test_extraction.py
+OPENAI_API_KEY=your_key_here
+OPENAI_MODEL=gpt-4-vision-preview
+MAX_FILE_SIZE_MB=10
+LOG_LEVEL=INFO
+HOST=0.0.0.0
+PORT=8000
 ```
 
-## Configuration
-
-Environment variables (see `.env.example`):
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `OPENAI_API_KEY` | OpenAI API key for Vision processing | Required |
-| `OPENAI_MODEL` | GPT model to use | `gpt-4-vision-preview` |
-| `MAX_FILE_SIZE_MB` | Maximum file size in MB | `10` |
-| `LOG_LEVEL` | Logging level | `INFO` |
-| `HOST` | API host | `0.0.0.0` |
-| `PORT` | API port | `8000` |
-
-## Architecture
+## 🏗️ Architecture
 
 ```
 document_extractor/
-├── adapters/           # Processing adapters
-│   ├── base.py        # Base adapter interface
-│   ├── text_adapter.py # Text extraction (PDF/Excel/CSV)
-│   └── vision_adapter.py # GPT-4 Vision processing
-├── core/              # Core business logic
-│   └── processor.py   # Main orchestrator
-├── api/               # FastAPI application
-│   ├── main.py       # API endpoints
-│   └── models.py     # Pydantic models
-└── config/           # Configuration
-    └── settings.py   # Settings management
+├── api/                    # FastAPI application
+│   ├── main.py            # API endpoints (3 main routes)
+│   └── models.py          # Pydantic models
+├── core/                  # Core business logic
+│   └── processor.py       # Document orchestrator
+├── adapters/              # Processing strategies
+│   ├── text_adapter.py    # Fast text extraction
+│   ├── vision_adapter.py  # GPT-4 Vision processing
+│   └── multilingual_adapter.py  # Multi-language support
+├── config/                # Configuration
+│   └── settings.py        # Environment settings
+└── examples/              # Usage examples
 ```
 
-## Performance Considerations
+## 🔧 Processing Modes
 
-- **Text extraction**: ~100-500ms for most documents
-- **Vision API**: 2-5 seconds depending on document complexity
-- **Auto mode**: Optimizes for speed, only uses Vision when necessary
-- **Caching**: Consider implementing Redis cache for repeated extractions
+- **`auto`** (default): Text first, Vision fallback - optimal speed/cost
+- **`text`**: Text-only extraction - fast, low cost
+- **`vision`**: AI Vision only - best for complex layouts
 
-## Limitations
+## 📈 Performance
 
-- Maximum file size: 10MB (configurable)
-- Vision API requires internet connection
+- **Text extraction**: 100-500ms (most documents)
+- **Vision API**: 2-5s (complex layouts)
+- **Auto mode**: Intelligently optimizes speed vs accuracy
+- **Throughput**: ~100-500 docs/hour (depending on complexity)
+
+## 🔒 Limitations
+
+- Max file size: 10MB (configurable)
+- Vision API requires internet + OpenAI key
+- Complex tables may require vision processing
 - Excel formulas are evaluated, not preserved
-- Complex table structures may require Vision processing
 
-## Troubleshooting
+## 🐛 Troubleshooting
 
-### "Field not found" errors
-- Check if the field name matches the document content
-- Try using Vision mode for complex layouts
-- Verify the document is not corrupted
+### Field not found
+- Try `processing_level=vision` for complex layouts
+- Verify field name matches document content
+- Check document quality and readability
 
 ### Low confidence scores
-- Indicates uncertain extraction
-- Review the extracted value manually
-- Consider using Vision mode for better accuracy
+- Review extracted values manually
+- Consider using vision mode
+- Check for poor scan quality
 
-### API Key errors
-- Ensure `OPENAI_API_KEY` is set in environment
-- Verify the API key is valid and has access to GPT-4 Vision
+### API errors
+- Verify `OPENAI_API_KEY` is set correctly
+- Check API key has GPT-4 Vision access
+- Ensure file size is within limits
 
-## Contributing
+## 📝 API Endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/` | GET | Health check |
+| `/extract` | POST | Extract specified fields |
+| `/extract/auto` | POST | Auto-detect and extract |
+| `/analyze/image` | POST | Image intent analysis |
+| `/supported-types` | GET | List supported formats |
+| `/docs` | GET | Interactive API documentation |
+
+## 🧪 Testing
+
+```bash
+# Run test script
+python examples/test_extraction.py
+
+# Or use pytest
+pytest tests/
+```
+
+## 🚢 Docker Deployment
+
+```bash
+# Build and run
+docker-compose up -d
+
+# Check logs
+docker-compose logs -f
+
+# Stop
+docker-compose down
+```
+
+## 📚 Advanced Examples
+
+### Bank Statement Extraction
+```python
+response = requests.post(
+    'http://localhost:8000/extract/auto',
+    files={'file': open('statement.pdf', 'rb')}
+)
+transactions = response.json()['fields']['transactions']['value']
+```
+
+### Multi-language IBAN Document
+```python
+# Automatically handles Arabic, English, French
+response = requests.post(
+    'http://localhost:8000/extract',
+    files={'file': open('arabic_iban.pdf', 'rb')},
+    data={'fields': 'iban,swift_code,bank_name,account_holder'}
+)
+```
+
+### Custom Fields
+```python
+response = requests.post(
+    'http://localhost:8000/extract',
+    files={'file': open('custom.pdf', 'rb')},
+    data={
+        'fields': 'custom_field1,custom_field2',
+        'document_hint': 'contract'
+    }
+)
+```
+
+## 🤝 Contributing
 
 1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Add tests if applicable
-5. Submit a pull request
+2. Create a feature branch (`git checkout -b feature/amazing`)
+3. Commit changes (`git commit -m 'Add amazing feature'`)
+4. Push to branch (`git push origin feature/amazing`)
+5. Open a Pull Request
 
-## License
+## 📄 License
 
 MIT License - See LICENSE file for details
 
-## Support
+## 🆘 Support
 
-For issues and questions:
-- Create an issue on GitHub
-- Check existing issues for solutions
-- Review the API documentation at `/docs` when running
+- 📖 Documentation: `/docs` endpoint when running
+- 🐛 Issues: Create a GitHub issue
+- 💬 Questions: Check existing issues first
+
+---
+
+**Built with FastAPI, pdfplumber, OpenAI GPT-4 Vision**

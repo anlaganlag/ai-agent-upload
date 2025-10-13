@@ -1,100 +1,113 @@
 # 🚀 Quick Start Guide
 
-## 1️⃣ Setup (One-time)
+Get started in 5 minutes!
+
+## 1️⃣ Install
 
 ```bash
-# Navigate to project directory
 cd document_extractor
-
-# Copy environment template
-cp .env.example .env
-
-# Edit .env and add your OpenAI API key
-# OPENAI_API_KEY=sk-your-key-here
-
-# Install dependencies
 pip install -r requirements.txt
 ```
 
-## 2️⃣ Start the Service
+## 2️⃣ Configure
+
+Create `.env` file:
 
 ```bash
-# Option A: Using the run script
-./run.sh
-
-# Option B: Using Python directly
-python -m uvicorn api.main:app --reload
-
-# Option C: Using Docker
-docker-compose up
+OPENAI_API_KEY=your_openai_api_key_here
 ```
 
-## 3️⃣ Test the API
-
-### Using cURL
+## 3️⃣ Run
 
 ```bash
-# Extract from a PDF
+python -m api.main
+```
+
+Server starts at `http://localhost:8000` 🎉
+
+## 4️⃣ Test
+
+### Web Browser
+Open `http://localhost:8000/docs` for interactive testing
+
+### Command Line
+
+```bash
+# Auto-extract (recommended - detects document type)
+curl -X POST "http://localhost:8000/extract/auto" \
+  -F "file=@your_document.pdf"
+
+# Extract specific fields
 curl -X POST "http://localhost:8000/extract" \
-  -F "file=@test.pdf" \
-  -F "fields=invoice_number,total_amount,date" \
-  -F "processing_level=auto"
+  -F "file=@invoice.pdf" \
+  -F "fields=invoice_number,total_amount,date"
 ```
 
-### Using Python
+### Python
 
 ```python
 import requests
 
-# Upload file and extract fields
 response = requests.post(
-    "http://localhost:8000/extract",
-    files={'file': open('invoice.pdf', 'rb')},
-    data={
-        'fields': 'invoice_number,total_amount,date',
-        'processing_level': 'auto'
-    }
+    'http://localhost:8000/extract/auto',
+    files={'file': open('document.pdf', 'rb')}
 )
 
-result = response.json()
-print(result)
+print(response.json())
 ```
 
-## 4️⃣ View API Documentation
+## 📋 Common Examples
 
-Open your browser and go to:
-- Interactive docs: http://localhost:8000/docs
-- Alternative docs: http://localhost:8000/redoc
+### Bank Statement
+```bash
+curl -X POST "http://localhost:8000/extract/auto" \
+  -F "file=@bank_statement.pdf"
+```
+**Returns:** account_number, opening_balance, closing_balance, transactions
 
-## 📝 Common Field Names
+### IBAN Document
+```bash
+curl -X POST "http://localhost:8000/extract" \
+  -F "file=@iban_doc.pdf" \
+  -F "fields=iban,swift_code,bank_name,account_holder"
+```
 
-- **Invoice/Receipt**: invoice_number, total_amount, date, vendor_name, customer_name
-- **Bank Statement**: account_number, balance, transaction_date, transaction_amount
-- **General**: email, phone, address, name, description
+### Invoice
+```bash
+curl -X POST "http://localhost:8000/extract" \
+  -F "file=@invoice.pdf" \
+  -F "fields=invoice_number,total_amount,date,vendor_name"
+```
 
-## ⚡ Processing Levels
+## 🎯 Processing Modes
 
-- **auto** (default): Smart mode - tries text first, uses AI if needed
-- **text**: Fast mode - text extraction only
-- **vision**: AI mode - uses GPT-4 Vision (slower but handles any layout)
+- **`auto`** (recommended): Fast text extraction + AI fallback
+- **`text`**: Text-only (fastest, cheapest)
+- **`vision`**: AI-only (best for complex layouts)
 
-## 🎯 Tips
+## 💡 Tips
 
-1. Start with `auto` mode - it's optimized for speed and accuracy
-2. Use `text` mode for simple PDFs to save API costs
-3. Use `vision` mode for scanned documents or complex layouts
-4. Provide `document_hint` for better extraction accuracy
+1. Always try `/extract/auto` first - it's smart!
+2. Use `text` mode for simple PDFs to save costs
+3. Use `vision` mode for scanned documents or images
+4. Multi-language support built-in (Arabic, English, Chinese, French)
 
 ## ❓ Troubleshooting
 
-- **"Field not found"**: Try using `vision` mode or check field names
-- **Timeout errors**: Reduce file size or use `text` mode
-- **API key errors**: Verify your OpenAI API key in `.env`
+| Issue | Solution |
+|-------|----------|
+| "OPENAI_API_KEY not set" | Create `.env` file with your key |
+| "Field not found" | Try `/extract/auto` or `vision` mode |
+| "Module not found" | Run `pip install -r requirements.txt` |
+| Low confidence | Check document quality, try `vision` mode |
 
-## 📦 Test Files
+## 📚 Next Steps
 
-Place test files in the current directory:
-- Any PDF files for invoice/document testing
-- Excel files (.xlsx) for spreadsheet testing
-- Image files (.jpg, .png) for vision testing
-- CSV files for simple data extraction
+- Read full [README.md](README.md)
+- Explore `/docs` endpoint
+- Check `examples/` folder
+- Join our community
+
+---
+
+**Need help?** Open an issue or check the documentation!
