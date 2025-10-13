@@ -433,6 +433,9 @@ class MultilingualAdapter(BaseAdapter):
                             error=None
                         )
 
+            # Validate extracted totals against summary fields
+            self._validate_transaction_totals(results, fields)
+
             return results
 
         # Original extraction logic for non-PDF or non-transaction fields
@@ -771,6 +774,12 @@ class MultilingualAdapter(BaseAdapter):
         headers = [str(cell).lower() if cell else '' for cell in table[0]]
         headers_text = ' '.join(headers)
 
+        # HSBC-specific detection: Look for their exact header format
+        # "Payment type and details" is unique to HSBC
+        if 'payment type and details' in headers_text or 'payment type' in headers_text:
+            self.logger.info("Detected HSBC transaction table by header")
+            return True
+
         # English transaction table indicators
         english_indicators = [
             'post date', 'tran date', 'transaction date', 'date',
@@ -788,9 +797,15 @@ class MultilingualAdapter(BaseAdapter):
         ]
 
         # Check if table contains transaction-related headers
+        indicator_count = 0
         for indicator in english_indicators + arabic_indicators:
             if indicator in headers_text:
-                return True
+                indicator_count += 1
+
+        # If we have 2+ indicators, it's likely a transaction table
+        if indicator_count >= 2:
+            self.logger.info(f"Detected transaction table with {indicator_count} indicators")
+            return True
 
         # Check by column count (transaction tables typically have 3-6 columns)
         if 3 <= len(table[0]) <= 6:
@@ -800,12 +815,15 @@ class MultilingualAdapter(BaseAdapter):
                 # Check for date patterns
                 # HSBC format: 20JUN2025, 18AUG2025
                 if re.match(r'\d{2}[A-Z]{3}\d{4}', first_cell, re.IGNORECASE):
+                    self.logger.info("Detected transaction table by date pattern (20JUN2025 format)")
                     return True
                 # Standard format: 18 MAR 25
                 if re.match(r'\d{1,2}\s+(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)', first_cell, re.IGNORECASE):
+                    self.logger.info("Detected transaction table by date pattern (18 MAR 25 format)")
                     return True
                 # DD/MM or DD-MM format
                 if re.match(r'\d{1,2}[-/]\d{1,2}', first_cell):
+                    self.logger.info("Detected transaction table by date pattern (DD/MM format)")
                     return True
 
         return False
@@ -894,51 +912,86 @@ class MultilingualAdapter(BaseAdapter):
             # Standard table parsing logic
             headers = [str(cell).lower() if cell else '' for cell in table[0]]
 
+            # Check if this is HSBC format
+            is_hsbc_format = 'payment type and details' in ' '.join(headers)
+
             # Find column indices
             date_col_idx = self._find_column_index(headers, ['post date', 'tran date', 'date', 'تاريخ'])
-            desc_col_idx = self._find_column_index(headers, ['description', 'transaction', 'details', 'التفاصيل', 'ليصافت'])
+            desc_col_idx = self._find_column_index(headers, ['description', 'transaction', 'details', 'payment type and details', 'التفاصيل', 'ليصافت'])
             type_col_idx = self._find_column_index(headers, ['type', 'transaction type', 'نوع المعاملة'])
-            debit_col_idx = self._find_column_index(headers, ['debit', 'paid out', 'withdrawal', 'withdrawals', 'مدين'])
-            credit_col_idx = self._find_column_index(headers, ['credit', 'paid in', 'deposit', 'deposits', 'دائن'])
-            balance_col_idx = self._find_column_index(headers, ['balance', 'الرصيد'])
+            debit_col_idx = self._find_column_index(headers, ['debit', 'paid out', 'withdrawal', 'withdrawals', 'مدين', '£ paid out'])
+            credit_col_idx = self._find_column_index(headers, ['credit', 'paid in', 'deposit', 'deposits', 'دائن', '£ paid in'])
+            balance_col_idx = self._find_column_index(headers, ['balance', 'الرصيد', '£ balance'])
             amount_col_idx = self._find_column_index(headers, ['amount', 'المبلغ', 'غلبمل'])
 
-            # Default column positions if not found by headers
-            if date_col_idx == -1 and len(table[0]) >= 3:
-                date_col_idx = 0
-            if desc_col_idx == -1 and len(table[0]) >= 3:
-                desc_col_idx = 2
-            if amount_col_idx == -1 and len(table[0]) >= 4:
-                amount_col_idx = len(table[0]) - 1
+            # HSBC format defaults (5 columns: Date | Payment type and details | £ Paid out | £ Paid in | £ Balance)
+            if is_hsbc_format:
+                self.logger.info("Using HSBC table format with 5 columns")
+                if date_col_idx == -1:
+                    date_col_idx = 0
+                if desc_col_idx == -1:
+                    desc_col_idx = 1
+                if debit_col_idx == -1:
+                    debit_col_idx = 2
+                if credit_col_idx == -1:
+                    credit_col_idx = 3
+                if balance_col_idx == -1:
+                    balance_col_idx = 4
+            else:
+                # Default column positions if not found by headers
+                if date_col_idx == -1 and len(table[0]) >= 3:
+                    date_col_idx = 0
+                if desc_col_idx == -1 and len(table[0]) >= 3:
+                    desc_col_idx = 2
+                if amount_col_idx == -1 and len(table[0]) >= 4:
+                    amount_col_idx = len(table[0]) - 1
 
             # Parse each row (skip header)
-            for row in table[1:]:
+            for row_idx, row in enumerate(table[1:], 1):
                 if not row or all(cell is None or str(cell).strip() == '' for cell in row):
                     continue
+
+                # Skip balance marker rows (but only if description contains ONLY the marker)
+                if desc_col_idx >= 0 and desc_col_idx < len(row):
+                    desc_cell = str(row[desc_col_idx]).strip() if row[desc_col_idx] else ''
+                    desc_upper = desc_cell.upper()
+
+                    # Skip if description is ONLY a balance marker (no transaction data)
+                    if desc_upper in ['BALANCE BROUGHT FORWARD', 'BALANCE CARRIED FORWARD',
+                                     'BALANCEBROUGHTFORWARD', 'BALANCECARRIEDFORWARD']:
+                        self.logger.debug(f"Skipping balance marker row at index {row_idx}: {desc_cell}")
+                        continue
 
                 transaction = {}
 
                 # Extract date
                 if date_col_idx >= 0 and date_col_idx < len(row):
-                    transaction['date'] = str(row[date_col_idx]).strip() if row[date_col_idx] else ''
+                    date_cell = str(row[date_col_idx]).strip() if row[date_col_idx] else ''
+                    transaction['date'] = date_cell
 
                 # Extract description
                 if desc_col_idx >= 0 and desc_col_idx < len(row):
-                    transaction['description'] = str(row[desc_col_idx]).strip() if row[desc_col_idx] else ''
+                    desc_cell = str(row[desc_col_idx]).strip() if row[desc_col_idx] else ''
+                    transaction['description'] = desc_cell
 
                 # Extract type
                 if type_col_idx >= 0 and type_col_idx < len(row):
                     transaction['type'] = str(row[type_col_idx]).strip() if row[type_col_idx] else ''
 
                 # Extract debit and credit (if columns exist)
+                # For HSBC: debit is "paid_out", credit is "paid_in"
                 if debit_col_idx >= 0 and debit_col_idx < len(row):
                     debit = self._parse_amount(str(row[debit_col_idx]))
                     if debit is not None:
+                        # Use 'paid_out' for HSBC format compatibility
+                        transaction['paid_out'] = debit
                         transaction['debit'] = debit
 
                 if credit_col_idx >= 0 and credit_col_idx < len(row):
                     credit = self._parse_amount(str(row[credit_col_idx]))
                     if credit is not None:
+                        # Use 'paid_in' for HSBC format compatibility
+                        transaction['paid_in'] = credit
                         transaction['credit'] = credit
 
                 # Extract balance
@@ -954,12 +1007,14 @@ class MultilingualAdapter(BaseAdapter):
                         transaction['amount'] = amount
 
                 # Only add if we have meaningful data
-                # Check for either amount OR (debit/credit)
+                # Check for either amount OR (debit/credit) OR (paid_out/paid_in)
                 has_amount = transaction.get('amount') is not None
                 has_debit_credit = transaction.get('debit') is not None or transaction.get('credit') is not None
+                has_paid = transaction.get('paid_out') is not None or transaction.get('paid_in') is not None
 
-                if transaction.get('description') and (has_amount or has_debit_credit):
+                if transaction.get('description') and (has_amount or has_debit_credit or has_paid):
                     transactions.append(transaction)
+                    self.logger.debug(f"Added transaction: {transaction.get('date')} - {transaction.get('description')[:30]}")
 
         return transactions
 
@@ -1019,11 +1074,121 @@ class MultilingualAdapter(BaseAdapter):
                     i += 1
                     continue
 
-                # Skip table headers and end markers
+                # Skip table headers, end markers, and page footer content
+                # IMPORTANT: Only skip if line EXACTLY matches these patterns
+                # Don't skip if the line contains transactions along with these markers
+                skip_line = False
+
+                # Check for exact header matches
+                if line in ['Date Payment type and details', 'Paid out', 'Paid in', 'Balance']:
+                    skip_line = True
+
+                # Check for balance marker lines that have NO amounts (just the marker text)
+                # Extract amounts from line first
+                line_amounts = re.findall(r'\b([\d,]+\.\d{2})\b', line)
+
+                # If line contains "BALANCE BROUGHT FORWARD" or "BALANCE CARRIED FORWARD"
+                # but also contains amounts, it's likely a transaction line - don't skip
                 if any(marker in line for marker in [
-                    'Date Payment type and details', 'Paid out', 'Paid in', 'Balance',
-                    'BALANCECARRIEDFORWARD', 'Retail Unit', 'HSBC UK Bank'
+                    'BALANCECARRIEDFORWARD', 'BALANCE CARRIED FORWARD',
+                    'BALANCEBROUGHTFORWARD', 'BALANCE BROUGHT FORWARD',
                 ]):
+                    # Only skip if there are NO amounts (pure marker line)
+                    if not line_amounts:
+                        skip_line = True
+
+                # Skip known page footer and header content
+                if any(marker in line for marker in [
+                    # Page headers/footers
+                    'Retail Unit', 'HSBC UK Bank',
+                    # Page bottom content (prevent these from being added to last transaction)
+                    'Information about the Financial Services',
+                    'Your deposit is eligible',
+                    'which is available on our website',  # FSCS partial text
+                    'Account Fee', 'Fee for maintaining the account',
+                    'Credit Interest Rates', 'Credit Interest is calculated',
+                    'Overdraft Interest Rates', 'Overdraft interest is charged',
+                    'Interest and Charges',
+                    'Your Business Banking Terms', 'Conditions cover how and when',
+                    'Business Banking Customers', 'Personal Banking Customers',
+                    'Monthly cap on unarranged', 'Each current account will set',
+                    'This is where we agree', 'When you make a payment',
+                    'For details of our fees', 'This details the standard charges',
+                    'Lost and Stolen Cards', 'Dispute Resolution',
+                    'Accessibility', 'FSCS',
+                    'Additional Information',
+                    'For Private Banking Account clients',
+                    'Customer service', 'You can chat with us',
+                    'Do you need this information', 'Our online banking services',
+                    'HSBC UK Bank plc', 'Prudential Regulation Authority',
+                    'RFB2616', 'CMT0900', 'S1TC1715',  # Document reference numbers
+                    # Interest rate table content (prevent from being added to last transaction)
+                    'AER Overdraft', 'EAR Creditinterest', 'Creditinterest %',
+                    'Arranged Overdraftinterest %', 'ArrangedOverdraftinterest %',
+                    'Unarranged Overdraft interest %',
+                    'apply interest and charges', 'paid monthly if applicable',
+                    'individual price list', 'Details of the debit account',
+                    'it accrues during your charging cycle',
+                    'Credit interest is calculated',
+                    'Overdraft interest is charged',
+                    'interest we charge and credit interest we pay',
+                    'deducted from your account following',
+                    'current accounts pays interest when in credit',
+                    'agree a rate with you', 'Overdrafts',
+                    'arranged overdraft limit', 'Unarranged overdraft:',
+                    'Arranged overdraft:', 'Where we agree an overdraft',
+                    'your account before you make any transactions',
+                    'are individually agreed and will apply',
+                    'Rates are linked to the Bank of England',
+                    'Overdraft agreement', 'going overdrawn when you have not',
+                    'going over/past your arranged overdraft limit',
+                    'This cap covers any:', 'interest and fees for going',
+                    'fees for each payment your bank allows',
+                    'fees for each payment your bank refuses',
+                    'monthly cap on unarranged overdraft charges',
+                    'HSBC Premier Bank Account', 'HSBC Advance Bank Account',
+                    'HSBC Graduate Bank Account', 'HSBC Private Banking Account',
+                    'Basic Bank Account', 'Student Bank Account', 'MyAccount',
+                    'Your debit card', 'For debit card charges',
+                    'Business Price List', 'Business Banking Terms',
+                    'business.hsbc.uk/legal', 'Standard Debit Interest Rate',
+                    'Banking Services Terms and Conditions',
+                    'Banking App', 'Telephone Banking lines are open',
+                    'Our 24-hour automated Telephone Banking',
+                    'Text Relay service', "you can download the 'Relay UK' app",
+                    'Calls may be monitored or recorded',
+                    'To help us continuously improve our service',
+                    'your cards are lost or stolen',
+                    'please call 0800', 'Lines are open 24 hours',
+                    'Financial Ombudsman Service',
+                    'If you have a problem with your agreement',
+                    'Find out more about our online banking',
+                    'hsbc.co.uk/ways-to-bank',
+                    'We can send this information in large print',
+                    'You can speak to us by visiting',
+                    'third parties such as SignVideo',
+                    'British Sign Language (BSL)',
+                    'hsbc.co.uk/accessibility', 'business.hsbc.uk/accessibility',
+                    'business.hsbc.uk/contact-us', 'hsbc.co.uk/contact',
+                    'registered in England and Wales',
+                    'Registered office:', 'Centenary Square, Birmingham',
+                    'Authorised by the',
+                    'Financial Services Compensation Scheme',
+                ]):
+                    skip_line = True
+
+                # Apply skip decision
+                if skip_line:
+                    # Before skipping, save any pending transaction
+                    if current_sub_transaction and self._is_valid_hsbc_transaction(current_sub_transaction):
+                        transactions.append(current_sub_transaction)
+                        current_sub_transaction = None
+
+                    # Reset current_date when we hit BALANCE BROUGHT/CARRIED FORWARD
+                    # This prevents transactions on the next page from being wrongly attributed to the previous date
+                    if 'BALANCE' in line.upper() and ('BROUGHT FORWARD' in line.upper() or 'CARRIED FORWARD' in line.upper()):
+                        current_date = None
+
                     i += 1
                     continue
 
@@ -1050,8 +1215,19 @@ class MultilingualAdapter(BaseAdapter):
                         trans_type = ''
                         content = rest
 
+                    # Check if this is a balance marker (BALANCE BROUGHT/CARRIED FORWARD)
+                    # Skip these as they are not real transactions
+                    if trans_type.upper() == 'BALANCE':
+                        content_upper = content.upper()
+                        if 'BROUGHT FORWARD' in content_upper or 'CARRIED FORWARD' in content_upper:
+                            self.logger.debug(f"Skipping balance marker: {current_date} {trans_type} {content[:30]}")
+                            current_sub_transaction = None
+                            i += 1
+                            continue
+
                     # Extract amounts from this line
-                    amounts = re.findall(r'([\d,]+\.\d{2})', content)
+                    # Use word boundary to avoid matching amounts within long number strings
+                    amounts = re.findall(r'\b([\d,]+\.\d{2})\b', content)
 
                     # Remove amounts from description
                     description = content
@@ -1108,6 +1284,18 @@ class MultilingualAdapter(BaseAdapter):
                     # Use original_line to preserve leading whitespace for detection
                     stripped = line.strip()
 
+                    # Check if this is a balance marker line (even if it has amounts)
+                    # These should end the current transaction and reset state
+                    if 'BALANCE' in stripped.upper() and ('BROUGHT FORWARD' in stripped.upper() or 'CARRIED FORWARD' in stripped.upper()):
+                        # Save current transaction before hitting page boundary
+                        if current_sub_transaction and self._is_valid_hsbc_transaction(current_sub_transaction):
+                            transactions.append(current_sub_transaction)
+                            current_sub_transaction = None
+                        # Reset date for new page
+                        current_date = None
+                        i += 1
+                        continue
+
                     # Check if this is a NEW sub-transaction (has type prefix at start of stripped line)
                     sub_type_match = re.match(r'^(VIS|CR|BP|DR|ATM|DD|SO|TFR|\)\)\))\s+(.+)', stripped, re.IGNORECASE)
 
@@ -1121,7 +1309,8 @@ class MultilingualAdapter(BaseAdapter):
                         content = sub_type_match.group(2).strip()
 
                         # Extract amounts
-                        amounts = re.findall(r'([\d,]+\.\d{2})', content)
+                        # Use word boundary to avoid matching amounts within long number strings
+                        amounts = re.findall(r'\b([\d,]+\.\d{2})\b', content)
 
                         description = content
                         for amt in amounts:
@@ -1165,7 +1354,28 @@ class MultilingualAdapter(BaseAdapter):
 
                     elif current_sub_transaction:
                         # Continuation line for current sub-transaction
-                        amounts = re.findall(r'([\d,]+\.\d{2})', stripped)
+                        # IMPORTANT: Check if this line contains page footer content before adding as continuation
+                        # Define footer markers inline to check continuation lines
+                        footer_markers = [
+                            'Creditinterest %', 'ArrangedOverdraftinterest %', 'interest we charge and credit interest we pay',
+                            'Overdrafts', 'arranged overdraft limit', 'Banking App', 'Text Relay service',
+                            'Financial Ombudsman Service', 'registered in England and Wales', 'Authorised by the',
+                            'Information about the Financial Services', 'Account Fee', 'Credit Interest Rates',
+                            'Overdraft Interest Rates', 'Business Banking Terms', 'Personal Banking Customers',
+                            'HSBC UK Bank plc', 'Prudential Regulation Authority', 'FSCS',
+                            'which is available on our website', 'business.hsbc.uk', 'hsbc.co.uk',
+                            'please call 0800', 'Telephone Banking lines are open', 'Calls may be monitored',
+                            'We can send this information in large print', 'British Sign Language (BSL)',
+                            'Centenary Square, Birmingham', 'Registered office:'
+                        ]
+
+                        # Skip this continuation line if it contains footer content
+                        if any(marker in stripped for marker in footer_markers):
+                            i += 1
+                            continue
+
+                        # Use word boundary to avoid matching amounts within long number strings
+                        amounts = re.findall(r'\b([\d,]+\.\d{2})\b', stripped)
 
                         if amounts:
                             # Remove amounts from description
@@ -1173,7 +1383,7 @@ class MultilingualAdapter(BaseAdapter):
                             for amt in amounts:
                                 desc_part = desc_part.replace(amt, '').strip()
 
-                            # Add to description if not empty
+                            # Add to description if not empty (already checked for footer markers above)
                             if desc_part:
                                 current_sub_transaction['description'] += ' ' + desc_part
 
@@ -1217,6 +1427,82 @@ class MultilingualAdapter(BaseAdapter):
             self.logger.error(f"Failed to parse HSBC transactions: {str(e)}")
 
         return transactions
+
+    def _validate_transaction_totals(self, results: Dict[str, ExtractionResult], fields: Optional[List[str]] = None) -> None:
+        """
+        Validate extracted transaction totals against summary fields
+        验证提取的交易总额与汇总字段是否一致
+        """
+        try:
+            # Get transactions
+            transactions_result = results.get('transactions')
+            if not transactions_result or not transactions_result.extracted:
+                return
+
+            transactions = transactions_result.value
+            if not transactions or not isinstance(transactions, list):
+                return
+
+            # Calculate totals from transactions
+            calculated_paid_out = Decimal('0.00')
+            calculated_paid_in = Decimal('0.00')
+
+            for trans in transactions:
+                paid_out = trans.get('paid_out') or trans.get('debit')
+                paid_in = trans.get('paid_in') or trans.get('credit')
+
+                if paid_out is not None:
+                    calculated_paid_out += Decimal(str(paid_out))
+
+                if paid_in is not None:
+                    calculated_paid_in += Decimal(str(paid_in))
+
+            # Get summary fields
+            payments_out_result = results.get('payments_out')
+            payments_in_result = results.get('payments_in')
+
+            # Compare and log discrepancies
+            tolerance = Decimal('0.01')  # Allow 1 penny difference for rounding
+
+            if payments_out_result and payments_out_result.extracted:
+                summary_paid_out = Decimal(str(payments_out_result.value))
+                discrepancy_out = abs(summary_paid_out - calculated_paid_out)
+
+                if discrepancy_out > tolerance:
+                    self.logger.warning(
+                        f"⚠️  Payments Out Discrepancy: "
+                        f"Summary={summary_paid_out}, Calculated={calculated_paid_out}, "
+                        f"Difference={discrepancy_out}"
+                    )
+                else:
+                    self.logger.info(
+                        f"✅ Payments Out Validated: Summary={summary_paid_out}, "
+                        f"Calculated={calculated_paid_out}"
+                    )
+
+            if payments_in_result and payments_in_result.extracted:
+                summary_paid_in = Decimal(str(payments_in_result.value))
+                discrepancy_in = abs(summary_paid_in - calculated_paid_in)
+
+                if discrepancy_in > tolerance:
+                    self.logger.warning(
+                        f"⚠️  Payments In Discrepancy: "
+                        f"Summary={summary_paid_in}, Calculated={calculated_paid_in}, "
+                        f"Difference={discrepancy_in}"
+                    )
+                else:
+                    self.logger.info(
+                        f"✅ Payments In Validated: Summary={summary_paid_in}, "
+                        f"Calculated={calculated_paid_in}"
+                    )
+
+            # Log transaction count
+            self.logger.info(f"📊 Total transactions extracted: {len(transactions)}")
+            self.logger.info(f"💰 Total Paid Out: £{calculated_paid_out}")
+            self.logger.info(f"💰 Total Paid In: £{calculated_paid_in}")
+
+        except Exception as e:
+            self.logger.error(f"Failed to validate transaction totals: {str(e)}")
 
     def _is_valid_hsbc_transaction(self, transaction: Dict) -> bool:
         """Check if HSBC transaction has valid data"""
